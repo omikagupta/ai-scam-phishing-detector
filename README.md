@@ -1,28 +1,26 @@
 # Signal Check
 
-Signal Check helps people review unexpected messages and links. It returns a risk band and a list of specific warning signs. The web app sends submissions to its own API. The API processes URLs as strings and returns fixed explanations with no embedded submitted content.
+Screen an unexpected message or URL for visible warning signs. Signal Check explains the patterns its rules matched and suggests a cautious next step. It treats submitted links as plain text and never visits them.
 
-![Desktop dashboard with a synthetic message assessment](docs/screenshots/assessment.png)
+![Signal Check on desktop showing the matched time-pressure and credential-request patterns in a sample message](docs/screenshots/assessment.png)
 
-See the [mobile dark-mode screenshot](docs/screenshots/mobile.png) and [reproducible walkthrough](docs/DEMO.md).
+[Mobile dark-mode screenshot](docs/screenshots/mobile.png) · [80-second demo](docs/DEMO.md) · [Research results](docs/ML_EVALUATION.md)
 
-## Quickstart
+## Run locally
 
-With Docker Compose v2 and a running Docker engine:
+Install Docker with Compose v2, then run from the repository root:
 
 ```sh
 docker compose up --build --wait
-curl --fail http://127.0.0.1:8080/health/ready
-uv run --project backend --locked python scripts/smoke.py
 ```
 
-Open the dashboard at http://127.0.0.1:8080. Stop it with `docker compose down`.
+Open the [local dashboard](http://127.0.0.1:8080/) or check [readiness](http://127.0.0.1:8080/health/ready). Compose publishes the gateway on loopback and keeps the API on an internal network. Run `docker compose down` to stop both services. There is no public deployment. The [deployment runbook](docs/DEPLOYMENT.md) describes the checks required before private ingress.
 
-For development, use Python 3.12, uv, and Node 24. In two terminals from the repository root:
+For native development, use Python 3.12, uv, and Node 24. Run these in separate terminals:
 
 ```sh
 cd backend
-uv sync --locked --group ml
+uv sync --locked
 uv run --locked python -m uvicorn detector.api:app --no-access-log
 ```
 
@@ -32,47 +30,45 @@ npm ci
 npm run dev -- --host 127.0.0.1
 ```
 
-Open http://127.0.0.1:5173. Vite proxies API requests to port 8000.
+Open the [Vite development server](http://127.0.0.1:5173/). Vite proxies API calls to port 8000. Use the `ml` dependency group for offline research or the full Python test suite.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  Browser[React dashboard] --> Proxy[Vite or Nginx]
-  Proxy --> API[FastAPI v1]
+  Browser[React dashboard] --> Gateway[Nginx or Vite proxy]
+  Gateway --> API[FastAPI v1]
+  Gateway --> Edge[Sanitized gateway failure events]
   API --> Rules[Offline message and URL rules]
-  API --> Logs[Request IDs, status, latency]
   API --> Feedback[Expiring one-time feedback IDs]
-  Data[Licensed local CSV] --> Train[Offline grouped evaluation]
-  Train --> Report[Aggregate evaluation and local research artifact]
+  API --> Logs[Request IDs, route, status, latency]
+  Input[Licensed research datasets] --> Train[Offline training and evaluation]
+  Train --> Report[Aggregate metrics]
 ```
 
-## API
+The browser sends text or a URL to the local service. The response contains the risk band, explanations, ruleset version, and limitations. Feedback sends a random assessment ID and a chosen reason with consent. Optional history keeps the input type and risk band in the current tab. The gateway reports failed requests with fixed route labels, status, duration, and upstream status. [Architecture and trade-offs](docs/ARCHITECTURE.md) · [Privacy and threat model](docs/SECURITY.md)
 
-Set the base URL to `http://127.0.0.1:8000` for native development or `http://127.0.0.1:8080` for Compose.
+## API example
 
 ```sh
-curl --fail-with-body http://127.0.0.1:8000/api/v1/analyze/text \
+curl --fail-with-body http://127.0.0.1:8080/api/v1/analyze/text \
   -H 'Content-Type: application/json' \
   -d '{"text":"Final warning: verify your account immediately."}'
-curl --fail-with-body http://127.0.0.1:8000/api/v1/analyze/url \
-  -H 'Content-Type: application/json' \
-  -d '{"url":"http://support.example@billing.example:8080/"}'
 ```
 
-| Route | Purpose |
+| Endpoint | Purpose |
 |---|---|
-| `POST /api/v1/analyze/text` | Analyze 1–8,000 characters of plain text |
-| `POST /api/v1/analyze/url` | Analyze 1–2,048 characters of HTTP(S) URL or hostname |
-| `POST /api/v1/feedback` | Accept consent and a fixed reason once per recent server-issued UUID |
-| `GET /api/v1/model/info` | Report deployed method and limits |
-| `GET /health/live` | Process liveness |
-| `GET /health/ready` | Deployed analyzer readiness |
-| `GET /openapi.json` | Machine-readable OpenAPI specification on the development API |
+| `POST /api/v1/analyze/text` | Screen a message of up to 8,000 characters |
+| `POST /api/v1/analyze/url` | Screen an HTTP(S) address or hostname of up to 2,048 characters |
+| `POST /api/v1/feedback` | Accept consent and one selected feedback reason per eligible assessment |
+| `GET /api/v1/model/info` | List the current method and limitations |
+| `GET /health/ready` | Check service readiness through the gateway |
 
-An assessment contains `analysis_id`, `classification`, `risk_band`, `risk_score` (currently null), `indicators` (code, explanation and integer rule weight), `model_version`, and `limitations`. Weight totals of zero, one to two, and three or more map to `low`, `review`, and `high`. The response header `X-Request-ID` supports diagnostics. Feedback returns 204 when accepted, 404 when the ID is unavailable, and 409 when it has already been consumed. Admission errors use 429/503 with `Retry-After` on the API.
+The native API also provides `GET /openapi.json` and `GET /health/live`. Validation, rate limiting, and other failures use HTTP status codes. API responses include a generated `X-Request-ID` for troubleshooting.
 
-## Verification
+## Testing evidence
+
+The portfolio branch is checked by **42 pytest tests, 2 React component tests, and 4 Playwright flows**, including axe checks in light and dark mobile layouts. CI also builds both containers, checks their non-root users, runs gateway smoke and log-redaction regressions, audits locked dependencies, and scans the repository for secrets.
 
 ```sh
 cd backend
@@ -89,18 +85,19 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-GitHub Actions runs these checks, including the automated accessibility scan, Compose startup and smoke tests, dependency audits, and Gitleaks scanning. Base images are pinned by digest and application dependencies are locked. [Local load measurements and conditions](docs/PERFORMANCE.md).
+With Compose running, run from the repository root:
 
-## Scope and limitations
+```sh
+uv run --project backend --locked python scripts/smoke.py
+uv run --project backend --locked python scripts/check_gateway_logs.py
+```
 
-The live analyzer uses deterministic rules. Positive and negative results can both be wrong. Low risk means few configured signals matched. Rules mainly cover English phrases and URL structure. URL reputation, redirections, attachments, sender authenticity, and actual page content are outside the assessment. Research covers chronological Spanish email and independent English email and SMS transfer. The external results show why the service keeps ML confidence disabled.
+[CI runs](https://github.com/omikagupta/ai-scam-phishing-detector/actions/workflows/ci.yml) · [Earlier local load test](docs/PERFORMANCE.md)
 
-History is opt-in and held in the current tab. The API remembers up to 4,096 random assessment IDs for 15 minutes so people can send one feedback reason per assessment. Anonymous feedback remains separate from training.
+## Detection limits
 
-- [Architecture and decision record](docs/ARCHITECTURE.md)
-- [Training and evaluation](docs/ML_EVALUATION.md)
-- [Security threat model](docs/SECURITY.md)
-- [Deployment and rollback](docs/DEPLOYMENT.md)
-- [Demo walkthrough](docs/DEMO.md)
-- [Changelog](CHANGELOG.md)
-- [Security reporting policy](SECURITY.md)
+The demo serves deterministic rules focused mainly on English phrases and visible URL structure. Even a low risk band leaves the sender, destination, and intent unverified. Attached files, redirects, page content, and reputation are outside the analyzer's scope.
+
+The deployed **High** cutoff flagged zero of 390 positives in the Spanish held-out set. The offline text model performed much better on that Spanish split than on the independent English email, SMS spam, and synthetic Hindi evaluations. These results support keeping ML inference and confidence disabled. [Evaluation and corpus limitations](docs/ML_EVALUATION.md)
+
+[Changelog](CHANGELOG.md) · [Security reporting policy](SECURITY.md)

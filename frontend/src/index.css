@@ -1,21 +1,50 @@
 * { box-sizing: border-box; }
+
 :root {
   font-family: "Segoe UI", system-ui, sans-serif;
   color-scheme: light dark;
-  --page: #edf3f1; --ink: #152a29; --secondary: #405855; --panel: #fbfdfc;
-  --border: #bacdc8; --accent: #06574e; --on-accent: #fff; --wash: #e0efea;
-  --danger: #962b24; --warning: #805211;
+  --page: #f3f1eb;
+  --ink: #181c2b;
+  --muted: #53576e;
+  --panel: #fffefa;
+  --field: #f8f7f2;
+  --line: #d6d4de;
+  --control: #827e94;
+  --accent: #4430a4;
+  --on-accent: #fff;
+  --soft: #ece8fb;
+  --hero: #17172b;
+  --hero-ink: #f7f3ff;
+  --hero-muted: #d2cbe9;
+  --hero-accent: #c2adff;
+  --high: #912d3e;
+  --high-bg: #fae9ed;
+  --review: #76500a;
+  --review-bg: #fff1cf;
+  --low: #185f51;
+  --low-bg: #e1f2eb;
+  --mono: "Cascadia Code", Consolas, ui-monospace, monospace;
 }
+
 @media (prefers-color-scheme: dark) {
-  :root { --page: #102120; --ink: #e5f2ee; --secondary: #b3cbc3; --panel: #182e2c;
-    --border: #4c6a63; --accent: #a3e8d5; --on-accent: #113a32; --wash: #24423e;
-    --danger: #ffaaa0; --warning: #ffce85; }
+  :root {
+    --page: #141421; --ink: #f4f0fc; --muted: #c0bacf; --panel: #1f2132;
+    --field: #181927; --line: #404157; --control: #87839f;
+    --accent: #c8b7ff; --on-accent: #25174f; --soft: #2c2747;
+    --hero: #242039; --high: #ffb5c2; --high-bg: #422734;
+    --review: #ffda92; --review-bg: #3e311e; --low: #9de6ce; --low-bg: #233c3a;
+  }
 }
+
 body { margin: 0; background: var(--page); color: var(--ink); }
 button, textarea, select { font: inherit; }
-button { cursor: pointer; }
-button:disabled { cursor: wait; opacity: .7; }
-:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
-a { color: var(--accent); }
-h1, h2, h3, p { margin-top: 0; }
+button, summary { cursor: pointer; }
+button:disabled { opacity: .65; cursor: default; }
+a { color: var(--accent); text-underline-offset: .22em; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+h1, h2, h3, p { margin: 0; }
 p, li { line-height: 1.55; }
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap;
+}

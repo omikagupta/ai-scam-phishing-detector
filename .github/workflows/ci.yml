@@ -43,6 +43,7 @@ jobs:
           test "$(docker compose exec -T api id -u)" = 10001
           test "$(docker compose exec -T web nginx -v 2>&1)" = 'nginx version: nginx/1.30.8'
       - run: uv run --project backend --locked python scripts/smoke.py
+      - run: uv run --project backend --locked python scripts/check_gateway_logs.py
       - if: always()
         run: docker compose logs --no-color
   secrets:

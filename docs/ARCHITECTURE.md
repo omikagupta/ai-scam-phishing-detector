@@ -15,3 +15,7 @@ A single worker owns the admission and rate state plus a fixed-capacity expiring
 ## ADR 004 — Keep model evaluation separate from inference
 
 Fit research models on a chronological corpus, fix costs and decision thresholds on validation, and apply them unchanged to external corpora. Export only aggregate diagnostics and local, checksum-verified model parameters. The research deployment decision is separate from the live rule engine.
+
+## ADR 005 — Observe gateway failures without raw request logs
+
+The API cannot observe failures Nginx generates before proxying. The gateway emits a separate event on 4xx and 5xx responses with fixed route labels, status, upstream status and request duration. This supports distinguishing edge rejections from application responses while excluding raw request data and network identities. Keep request-context Nginx errors suppressed and use container health and the versioned smoke test for deeper diagnostics.
