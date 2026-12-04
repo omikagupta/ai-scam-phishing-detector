@@ -1,0 +1,49 @@
+// @vitest-environment jsdom
+import { afterEach, expect, test, vi } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import App from '../src/App.jsx'
+
+const assessment = {
+  analysis_id: 'test-id', risk_band: 'high', model_version: 'test',
+  indicators: [{ code: 'html', explanation: '<img src="/example" id="payload">', weight: 3 }],
+  limitations: ['Check the context.'],
+}
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+test('malformed response is recoverable and editing invalidates the result', async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json({}))
+    .mockResolvedValueOnce(Response.json(assessment))
+  vi.stubGlobal('fetch', fetch)
+  const user = userEvent.setup()
+  const { container } = render(<App />)
+  await user.click(screen.getByRole('button', { name: 'Use example' }))
+  await user.click(screen.getByRole('button', { name: 'Analyze message' }))
+  expect((await screen.findByRole('alert')).textContent).toMatch(/invalid assessment/)
+  await user.click(screen.getByRole('button', { name: 'Retry analysis' }))
+  await screen.findByText('Strong warning signals')
+  expect(container.querySelector('#payload')).toBeNull()
+  expect(fetch.mock.calls[1][1].redirect).toBe('error')
+  await user.type(screen.getByLabelText('Suspicious message'), ' new draft')
+  expect(screen.queryByText('Strong warning signals')).toBeNull()
+})
+
+test('feedback handles expiry and hides the obsolete retry action', async () => {
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(Response.json(assessment))
+    .mockResolvedValueOnce(new Response(null, { status: 404 })))
+  const user = userEvent.setup()
+  render(<App />)
+  await user.click(screen.getByRole('button', { name: 'Use example' }))
+  await user.click(screen.getByRole('button', { name: 'Analyze message' }))
+  await user.click(await screen.findByText('Report an incorrect assessment'))
+  await user.click(screen.getByRole('checkbox', { name: /I agree/ }))
+  await user.click(screen.getByRole('button', { name: 'Send feedback' }))
+  await screen.findByText(/This assessment expired/)
+  expect(screen.queryByRole('button', { name: 'Send feedback' })).toBeNull()
+})

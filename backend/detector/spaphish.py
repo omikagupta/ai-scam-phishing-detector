@@ -20,7 +20,7 @@ def convert(source, output):
         output.open("w", encoding="utf-8", newline="") as target,
     ):
         reader = csv.DictReader(raw)
-        writer = csv.DictWriter(target, fieldnames=["text", "label", "group"])
+        writer = csv.DictWriter(target, fieldnames=["text", "label", "group"], lineterminator="\n")
         writer.writeheader()
         skipped = 0
         for row in reader:

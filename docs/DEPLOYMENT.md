@@ -1,14 +1,28 @@
-# Deployment
+# Deployment runbook
 
-Run the two images on one small Linux host with Docker Compose and an existing HTTPS reverse proxy. Publish only the TLS ingress. Keep the Compose web port loopback-bound and the API private. Maintain certificate renewal, patch the host and base images, and verify that the ingress never captures bodies. Reserve public rollout for a separately authorized operation.
+## Loopback and private deployment
 
-| Variable | Default | Meaning |
+Use one Linux host with Docker Compose. The default gateway binds only to `127.0.0.1`. Keep it loopback-bound. For an authorized private deployment, put a maintained TLS reverse proxy on the same host, restrict access with a private network or VPN and ingress authentication as appropriate, and direct authenticated traffic to the loopback gateway. Public deployment requires separate authorization.
+
+| Variable | Default | Purpose |
 |---|---|---|
-| `WEB_PORT` | `8080` | Loopback host port for the web gateway |
-| `CORS_ORIGINS` | empty | Comma-separated explicit origins for cross-origin development or equivalent deployments |
+| `WEB_PORT` | `8080` | Loopback gateway port |
+| `CORS_ORIGINS` | empty | Explicit browser origins for cross-origin setups |
+| `DETECTOR_SUBNET` | `10.231.196.0/28` | Isolated API network |
+| `DETECTOR_DYNAMIC_RANGE` | `10.231.196.8/29` | API address pool inside the detector subnet |
+| `DETECTOR_WEB_IP` | `10.231.196.2` | Static gateway address outside the dynamic range |
+| `EDGE_SUBNET` | `10.231.196.16/28` | Web network with published loopback port |
 
-Run `docker compose config --quiet`, `docker compose up --build --wait`, and check `/health/ready` through both localhost and TLS ingress. Smoke-test both analyzer modes with reserved examples. In production, aggregate the API JSON lines by route and status and calculate p50/p95 latency and 5xx/429 rates. Set short retention and avoid request-body or URL dimensions. The backend logs per-request latency and supports graceful shutdown. The Nginx gateway adds CSP, nosniff, and referrer policy. Configure HSTS at the HTTPS ingress once its TLS policy is verified.
+If addresses overlap host routes or other Docker networks, choose disjoint ranges and keep the static web IP within the detector subnet and outside its dynamic range. Nginx replaces forwarding headers, and Uvicorn trusts only that static address. The default gateway sees the direct TCP peer. To preserve individual IPs behind TLS, terminate TLS on a network path with a stable, verified proxy peer, strip incoming forwarding headers at TLS ingress, and configure Nginx `set_real_ip_from` for that exact source and `real_ip_header X-Forwarded-For`. Confirm the source as seen inside the gateway. Never trust a published gateway, an unrestricted subnet, or forwarded headers alone. Apply per-client limiting at TLS ingress before traffic reaches any shared Docker NAT address. Until this is tested, the gateway may intentionally limit a shared peer.
 
-Record the Git SHA and deployed image digests. Retain the previous known-good image pair. To roll back, redeploy that pair, wait for readiness, and repeat both smoke checks. No storage migration is needed.
+Require HTTPS and redirect HTTP at the ingress. Use automated certificate renewal, modern TLS settings and a tested HSTS policy for the deployed hostname. Keep bodies, raw request paths and query strings out of ingress logs. Application CSP and cache controls are set behind the ingress. Preserve them through TLS termination.
 
-At the default backend limit, the gateway shares one 30-per-minute backend budget. This suits a low-traffic demonstration. Validate expected load and upstream peer semantics before advertising public availability.
+## Release and rollback
+
+1. Record the Git SHA and both image digests after CI passes and inspect base image security updates. Keep the previous image pair.
+2. Run `docker compose config --quiet` and `docker compose up --build --wait`. Run `uv run --project backend --locked python scripts/smoke.py` against the default port. Confirm that the API remains unpublished and the gateway is loopback-only.
+3. For private TLS ingress, verify the certificate, readiness response, offline analysis, feedback and identity boundaries from separate allowed clients. Test the deployment's resource and rate budgets under representative private traffic.
+4. Follow status and latency by fixed route, together with Docker CPU, memory, restarts, health and gate rejections. Alert on sustained elevated 5xx/429 rates, failed readiness, resource saturation or certificate expiry. The API emits structured completed-request measurements. Collect gateway-only rejections at a privacy-filtered outer ingress if needed.
+5. Roll back to the previous known-good image pair. Verify readiness and repeat the smoke check. The API has an eight-second shutdown deadline and Compose gives it 12 seconds. Restart clears feedback eligibility and counters. No data migration is required.
+
+The API has 1 CPU and 192 MiB, and the gateway has 0.5 CPU and 96 MiB by default. Both services drop Linux capabilities, disallow privilege escalation and cap process counts. Compose uses the local log driver with 10 MB per file and three files per service. Limit any exported logs to a short operational window, such as seven days, and restrict access. Space-based rotation is local only.

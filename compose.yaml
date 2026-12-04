@@ -1,32 +1,61 @@
+x-service-security: &service-security
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  init: true
+  pids_limit: 64
+  logging:
+    driver: local
+    options:
+      max-size: 10m
+      max-file: "3"
+
 services:
   api:
+    <<: *service-security
     build: ./backend
     environment:
       CORS_ORIGINS: "${CORS_ORIGINS:-}"
+      FORWARDED_ALLOW_IPS: "${DETECTOR_WEB_IP:-10.231.196.2}"
+    cpus: 1.0
+    mem_limit: 192m
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2).close()"]
       interval: 10s
       timeout: 3s
       retries: 5
-    security_opt: ["no-new-privileges:true"]
-    init: true
+      start_period: 5s
     stop_grace_period: 12s
     networks: [detector]
   web:
+    <<: *service-security
     build: ./frontend
     depends_on:
       api:
         condition: service_healthy
+    cpus: 0.5
+    mem_limit: 96m
+    tmpfs: ["/tmp:size=16m,mode=1777,noexec,nosuid,nodev"]
     ports: ["127.0.0.1:${WEB_PORT:-8080}:8080"]
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/health/ready"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health/ready"]
       interval: 10s
       timeout: 3s
       retries: 5
-    security_opt: ["no-new-privileges:true"]
-    init: true
-    networks: [detector, edge]
+      start_period: 5s
+    stop_grace_period: 12s
+    networks:
+      detector:
+        ipv4_address: "${DETECTOR_WEB_IP:-10.231.196.2}"
+      edge: {}
 networks:
   detector:
     internal: true
-  edge: {}
+    ipam:
+      config:
+        - subnet: "${DETECTOR_SUBNET:-10.231.196.0/28}"
+          ip_range: "${DETECTOR_DYNAMIC_RANGE:-10.231.196.8/29}"
+  edge:
+    ipam:
+      config:
+        - subnet: "${EDGE_SUBNET:-10.231.196.16/28}"

@@ -1,0 +1,60 @@
+{
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.10",
+  "trials": 5,
+  "requests_per_trial": 24,
+  "results": [
+    {
+      "concurrency": 1,
+      "requests": 120,
+      "status_counts": {
+        "200": 120
+      },
+      "requests_per_second": 111.39,
+      "successful_requests_per_second": 111.39,
+      "error_rate": 0.0,
+      "p50_ms": 4.82,
+      "p95_ms": 27.8,
+      "p99_ms": 30.61
+    },
+    {
+      "concurrency": 4,
+      "requests": 120,
+      "status_counts": {
+        "200": 120
+      },
+      "requests_per_second": 290.64,
+      "successful_requests_per_second": 290.64,
+      "error_rate": 0.0,
+      "p50_ms": 11.0,
+      "p95_ms": 25.99,
+      "p99_ms": 31.59
+    },
+    {
+      "concurrency": 8,
+      "requests": 120,
+      "status_counts": {
+        "200": 120
+      },
+      "requests_per_second": 352.43,
+      "successful_requests_per_second": 352.43,
+      "error_rate": 0.0,
+      "p50_ms": 18.07,
+      "p95_ms": 28.2,
+      "p99_ms": 31.95
+    },
+    {
+      "concurrency": 16,
+      "requests": 120,
+      "status_counts": {
+        "200": 120
+      },
+      "requests_per_second": 335.99,
+      "successful_requests_per_second": 335.99,
+      "error_rate": 0.0,
+      "p50_ms": 24.22,
+      "p95_ms": 42.88,
+      "p99_ms": 45.38
+    }
+  ]
+}
