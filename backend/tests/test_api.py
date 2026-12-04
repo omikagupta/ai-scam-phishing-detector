@@ -55,10 +55,26 @@ def test_url_is_offline(client, monkeypatch, url, code):
         "http://a.example:99999",
         "https://a.example\\b",
         "https://a.example/\nfoo",
+        "https://a.example/\n",
+        "https://[2001:db8::1]suffix/",
+        "https://[fe80::1%25eth0]/",
+        "https://example.org:",
+        "https://example.org:0",
+        "https://example.org../",
+        "https://127.1/",
+        "https://0x7f.0.0.1/",
+        "https://one@two@example.org/",
     ],
 )
 def test_invalid_url(client, url):
     assert client.post("/api/v1/analyze/url", json={"url": url}).status_code == 422
+
+
+@pytest.mark.parametrize(
+    "url", ["example.org:443/?next=https://example.net", "https://[2001:db8::1]/"]
+)
+def test_valid_authority_with_nested_url_or_ipv6(client, url):
+    assert client.post("/api/v1/analyze/url", json={"url": url}).status_code == 200
 
 
 def test_validation_and_health(client):

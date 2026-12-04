@@ -1,33 +1,59 @@
-# Offline ML evaluation
+# Offline evaluation
 
-## Source and reproduction
+## Provenance and leakage controls
 
-SpaPhish v5 was authored by Lázaro Bustio-Martínez and colleagues. The dataset contains anonymized Spanish phishing and legitimate messages, with labels from multiple annotators. The dataset is released under CC BY 4.0. This repository publishes derived aggregate measurements. Raw messages and feature vocabularies stay local. [Dataset and license](https://data.mendeley.com/datasets/hz2d6gz7pc/5) · [Research article](https://pmc.ncbi.nlm.nih.gov/articles/PMC13273897/)
+Train on SpaPhish v5, an anonymized Spanish email corpus annotated by multiple reviewers and licensed CC BY 4.0. The converter verifies the publisher CSV SHA-256, keeps subject and body, and uses only the message year for chronological splitting. It excludes 24 undated rows. The training pipeline limits input to 8,000 characters, normalizes case, Unicode and whitespace in fingerprints, and replaces URL and standalone digit runs before deduplicating. Conflicting labels are discarded. When a duplicate appears in multiple periods, its earliest recorded copy is retained. This catches exact and some template variants. Campaign-level near duplicates, source-correlated signals, and redaction artifacts may remain. [SpaPhish dataset](https://data.mendeley.com/datasets/hz2d6gz7pc/5) · [Research article](https://pmc.ncbi.nlm.nih.gov/articles/PMC13273897/)
 
-Download **Spaphish dataset - DiB.csv** from the version 5 publisher page to `data/spaphish-v5.csv`. The converter verifies SHA-256 `656b2245d58da72d640680e5c2a168673a130b38607f2a427c773bbb167e995e` before processing it. Run these commands from the backend directory.
+| Split | Period | Positive / total |
+|---|---|---:|
+| Training | Through 2023 | 93 / 565 |
+| Validation | 2024 | 179 / 283 |
+| Held-out test | 2025 | 390 / 478 |
+
+Only training rows fit TF-IDF and balanced logistic regression. Validation selects the threshold for each tuned method with false-positive cost 1 and false-negative cost 3, breaking ties toward the higher threshold. The combined score is 80% ML and 20% clipped rule points. The two deployed comparators classify High and Review-or-High using the exact serving thresholds. Their average precision is the same within a corpus because ranking still uses the same underlying rule points. No external corpus updates the model or tunes thresholds. Records sharing fingerprints with any SpaPhish split are excluded from external evaluation.
+
+## Independent corpora
+
+| Corpus | License and target | Retained positives / total | Interpretation |
+|---|---|---:|---|
+| Phishing Validation Emails v3, original subset | CC BY 4.0, English email phishing label | 19 / 93 | Small author-sourced sample. Provenance depends on the publisher's record-level companion metadata. |
+| Phishing Validation Emails v3, generated subset | CC BY 4.0, English template-generated email phishing label | 977 / 1,900 | Template patterns can make a detector appear unusually accurate. Evaluated separately from original messages. |
+| MeAJOR English-only | CC BY 4.0, publisher's binary email labels | 42,023 / 99,054 | Preprocessed and anonymized. Upstream sources include TREC spam corpora. Treat the aggregate labels as a proxy for phishing, with source-dependent noise. |
+| UCI SMS Spam Collection | CC BY 4.0, English SMS spam versus ham | 622 / 5,139 | Older spam proxy with no verified phishing-only labels. |
+| Indian Multilingual Scam & Ham SMS, Hindi subset | MIT publisher tag, synthetic Hindi scam versus ham | 272 / 613 | A synthetic stress test. Deduplication changed the original balanced 500/500 label mix. Template identifiers and representative native production data are unavailable. |
+
+The real Hindi SMS candidate on IEEE DataPort requires subscription access and currently lists no downloadable files. No representative real Hindi benchmark is available in this review. [English validation v3](https://zenodo.org/records/23954793) · [MeAJOR](https://zenodo.org/records/18471483) · [UCI SMS](https://archive.ics.uci.edu/dataset/228/sms+spam+collection) · [Synthetic Hindi source](https://huggingface.co/datasets/anmolshrivastav/scam_ham_india_14_languages/tree/34e2c413aefd2e8f2a6e93177a155f29733290a5) · [IEEE Hindi candidate](https://ieee-dataport.org/documents/spam-sms-hindi-language)
+
+## Results
+
+F1 at fixed decision thresholds. Precision, recall, average precision, confusion matrices with rows by true class and columns by predicted class, Brier scores and reliability bins are available in the [aggregate report](evaluation-v2.json).
+
+| Corpus | Tuned rules | Deployed High | Deployed Review+ | Text ML | Combined |
+|---|---:|---:|---:|---:|---:|
+| SpaPhish 2025 | 0.899 | 0.000 | 0.091 | 0.932 | 0.926 |
+| English original | 0.339 | 0.100 | 0.812 | 0.551 | 0.339 |
+| English generated | 0.679 | 0.137 | 0.928 | 0.751 | 0.679 |
+| MeAJOR English proxy | 0.596 | 0.004 | 0.215 | 0.520 | 0.599 |
+| UCI English SMS spam proxy | 0.216 | 0.000 | 0.187 | 0.202 | 0.218 |
+| Synthetic Hindi SMS | 0.615 | 0.000 | 0.485 | 0.595 | 0.620 |
+
+The tuned rules threshold is zero, so it flags every example. The deployed High cutoff flagged **zero of 390 positive Spanish emails**. Text ML reached 0.986 average precision on that Spanish split, 0.832 on the small original English subset, 0.529 on MeAJOR, 0.135 on the UCI spam proxy, and 0.488 on synthetic Hindi. The combined score reached 0.679 average precision on synthetic Hindi, but its fixed decision threshold mislabeled almost every negative. Model calibration diagnostics vary by corpus and are confounded by prevalence and label shifts. Across the three SpaPhish splits, positive prevalence shifts from 16.5% to 63.3% to 81.6%. Model inference and confidence stay disabled.
+
+## Reproduce
+
+Download the original publisher files into the ignored `data/` directory. Use the exact version linked above. Use `Spaphish dataset - DiB.csv` as `spaphish-v5.csv`, the UCI ZIP as `uci-sms.zip`, MeAJOR's CSV as `meajor.csv`, the English validation dataset and its companion metadata as `english-validation.csv` and `english-validation-metadata.csv`, and the pinned Hindi publisher's combined CSV as `indic-sms.csv`. Converters verify the byte-level SHA-256 before processing. Keep raw text and learned vocabularies local.
+
+From the backend directory:
 
 ```sh
 uv sync --locked --group ml
-uv run --locked --group ml python -m detector.spaphish ../data/spaphish-v5.csv ../data/spaphish-training.csv
-uv run --locked --group ml python -m detector.train ../data/spaphish-training.csv --dataset-version doi:10.17632/hz2d6gz7pc.5 --license CC-BY-4.0 --temporal --output ../experiments/spaphish-v5
+uv run --locked --group ml python -m detector.spaphish ../data/spaphish-v5.csv ../data/spaphish-training-v2.csv
+uv run --locked --group ml python -m detector.independent_data sms ../data/uci-sms.zip ../data/sms-eval.csv
+uv run --locked --group ml python -m detector.independent_data meajor ../data/meajor.csv ../data/meajor-eval.csv
+uv run --locked --group ml python -m detector.independent_data english-original ../data/english-validation.csv ../data/english-original.csv --metadata ../data/english-validation-metadata.csv
+uv run --locked --group ml python -m detector.independent_data english-generated ../data/english-validation.csv ../data/english-generated.csv --metadata ../data/english-validation-metadata.csv
+uv run --locked --group ml python -m detector.independent_data hindi ../data/indic-sms.csv ../data/hindi-eval.csv
+uv run --locked --group ml python -m detector.train ../data/spaphish-training-v2.csv --dataset-version doi:10.17632/hz2d6gz7pc.5 --license CC-BY-4.0 --temporal --output ../experiments/review-sms --external ../data/sms-eval.csv --external-version doi:10.24432/C5CC84 --external-license CC-BY-4.0 --external-target spam_proxy
 ```
 
-For other licensed data, supply a UTF-8 CSV with `text,label,group` and document provenance, license, and grouping. The default split uses seed 42 and stratified group folds. Assign entire sources, campaigns or domains to the same group when that metadata is available. The temporal mode requires sortable period labels and reserves the two most recent groups for validation and test.
-
-The converter keeps subject and body, derives year from the date, and excludes 24 undated rows. The training pipeline caps text at 8,000 characters, fingerprints NFKC/case/whitespace-normalized text with links and digit runs replaced, keeps one representative per fingerprint, and drops conflicting labels. Fingerprints never span splits. Grouping by year still permits related templates across years. Source and campaign metadata are unavailable to this experiment. The TF-IDF vocabulary and inverse document frequencies are fit on training only. Logistic regression uses balanced class weights. For each approach, validation picks the threshold minimizing 1 unit per false positive and 3 per false negative, with ties favoring the higher threshold. The combined score is 80% ML score and 20% clipped rule points divided by five.
-
-The aggregate `evaluation.json` tracks the dataset hash, seed, dependency and method versions, split counts, cutoffs, confusion matrices and calibration diagnostics. `research-model.json` contains only structured parameters. With its independently verified expected checksum, run `uv run --locked --group ml python -m detector.research_model <artifact> --sha256 <digest>` and pass a bounded message on stdin. This outputs a decision margin. Keep both dataset and artifact in local ignored directories.
-
-## Held-out results
-
-The checked-in report records the observed 478-message chronological test partition, with 390 positive labels. Training contained 93 positives out of 565 messages and validation contained 179 out of 283. These prevalence differences matter for both thresholds and calibration.
-
-| Method | Precision | Recall | F1 | Average precision | TN / FP / FN / TP |
-|---|---:|---:|---:|---:|---:|
-| Rules at validation threshold | 0.816 | 1.000 | 0.899 | 0.811 | 0 / 88 / 0 / 390 |
-| TF-IDF + logistic regression | 0.949 | 0.915 | 0.932 | 0.986 | 69 / 19 / 33 / 357 |
-| Combined | 0.897 | 0.956 | 0.926 | 0.986 | 45 / 43 / 17 / 373 |
-
-The cost-selected rules threshold was zero on the Spanish benchmark, so that comparator labeled every example positive. The deployed rule bands use their own explicit point cutoffs. Average precision uses the step-wise summary of the precision–recall curve. The uncalibrated text model’s Brier score was 0.191. The fixed training-prevalence baseline scored 0.574 under the shifted test prevalence. The reliability bins in the report describe calibration errors, and this single source does not establish useful calibration for public traffic.
-
-ML is available for offline research. Public inference remains disabled until representative cross-source, multilingual and channel-specific validation supports a calibrated decision. Related campaigns, redaction artifacts, changing prevalence, evasive wording, and novel scams can affect generalization. [Machine-readable evaluation](spaphish-v5-evaluation.json)
+Repeat the last command with the external path, version, license and target listed in the aggregate JSON. The local CLI can inspect an artifact's model margin with `python -m detector.research_model <artifact> --sha256 <independently verified digest>` using the ML dependency group. The earlier rules-1 evaluation is preserved separately. [Original Spanish report](spaphish-v5-evaluation.json)

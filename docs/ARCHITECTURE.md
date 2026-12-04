@@ -1,15 +1,17 @@
-# Architecture and decision record
+# Architecture and decisions
 
-## ADR 001 — Keep analysis local to the API process
+## ADR 001 — Keep analysis inside the API process
 
-**Status** Accepted.
+The gateway serves React and proxies fixed API paths. FastAPI performs offline lexical analysis and returns fixed explanatory indicators. No lookup, link navigation, credentials, accounts, model serving, or database is required. Browser history holds only derived metadata and is opt-in. Anonymous feedback uses temporary IDs and aggregate counts.
 
-**Context** An anonymous portfolio MVP needs explainable analysis and minimal data retention. Real-time destination checks would introduce SSRF, tracking, and unpredictable resource use.
+## ADR 002 — Trust a single gateway address
 
-**Decision** Serve React behind the same origin as FastAPI. Use stateless offline analysis and a separate, offline ML evaluation command. Keep history as opt-in derived metadata in browser memory. Accept feedback as fixed categories and emit aggregate counters in structured logs.
+The public-facing connection ends at the gateway. The isolated app network gives that gateway a stable address. It overwrites incoming forwarding headers and the API accepts forwarded identity only from the configured gateway address. This separates per-client counters behind Nginx without trusting headers at a raw backend connection. External ingress needs its own explicit peer trust and limits.
 
-**Consequences** There are no accounts, databases, or model-serving dependencies. API rate limits apply per process and directly observed peer. The Nginx gateway applies per-peer controls and the backend caps total work behind that gateway. Review aggregate throughput, upstream identity, and error rates before scaling horizontally. The offline rules do not verify the sender or destination.
+## ADR 003 — One API worker and bounded ephemeral feedback
 
-## Request path
+A single worker owns the admission and rate state plus a fixed-capacity expiring analysis ID registry. Register and consume operations have no asynchronous gaps. Duplicate submissions return a conflict, while unknown, expired or evicted IDs use the same unavailable response. The worker buffers bounded JSON before replaying it over ASGI, and finishes route handling before sending the small response. These choices make timeout and privacy behavior testable. Scaling to multiple workers or replicas requires shared limiter and one-time ID state, or a deliberate replacement design.
 
-The UI posts JSON to fixed routes. Middleware admits limited work, bounds body size and time, and emits status and duration with a generated request ID. Pydantic enforces the schema. Rules emit stable indicator codes and fixed descriptions. React renders those descriptions and provides verification advice. Health endpoints separately identify process and analyzer readiness.
+## ADR 004 — Keep model evaluation separate from inference
+
+Fit research models on a chronological corpus, fix costs and decision thresholds on validation, and apply them unchanged to external corpora. Export only aggregate diagnostics and local, checksum-verified model parameters. The research deployment decision is separate from the live rule engine.

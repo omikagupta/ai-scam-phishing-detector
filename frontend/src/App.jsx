@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { analyze, report } from './api.js'
+import { analyze, ApiError, report } from './api.js'
 import './App.css'
 
 const modes = {
@@ -12,6 +12,7 @@ const bands = { low: 'Few visible signals', review: 'Review recommended', high: 
 
 function Feedback({ id }) {
   const [status, setStatus] = useState('')
+  const [closed, setClosed] = useState(false)
   const [pending, setPending] = useState(false)
   async function submit(event) {
     event.preventDefault()
@@ -20,15 +21,22 @@ function Feedback({ id }) {
     try {
       await report(id, reason)
       setStatus('Feedback submitted.')
-    } catch {
-      setStatus('Feedback could not be sent. Please retry.')
+      setClosed(true)
+    } catch (error) {
+      if (error instanceof ApiError && [404, 409].includes(error.status)) {
+        setClosed(true)
+        setStatus(error.status === 404 ? 'This assessment expired. Run a new analysis to leave feedback.' :
+          'Feedback was already submitted for this assessment.')
+      } else {
+        setStatus('Feedback could not be sent. Please retry.')
+      }
     } finally {
       setPending(false)
     }
   }
   return <details>
     <summary>Report an incorrect assessment</summary>
-    {status !== 'Feedback submitted.' && <form className="feedback" onSubmit={submit}>
+    {!closed && <form className="feedback" onSubmit={submit}>
       <label>Reason <select name="reason">
         <option value="risk_too_low">Risk band too low</option>
         <option value="risk_too_high">Risk band too high</option>
@@ -53,15 +61,22 @@ function App() {
   const input = drafts[mode]
 
   function changeMode(next) {
+    if (next === mode) return
     setMode(next)
+    setResult(null)
+    setError('')
+  }
+
+  function changeDraft(value) {
+    setDrafts({ ...drafts, [mode]: value })
     setResult(null)
     setError('')
   }
 
   async function submit(event) {
     event.preventDefault()
-    const value = input.trim()
-    if (!value || value.length > config.limit) {
+    const value = mode === 'text' ? input.trim() : input
+    if (!value.trim() || value.length > config.limit) {
       setError('Enter content within the character limit.')
       return
     }
@@ -76,7 +91,7 @@ function App() {
           ...previous].slice(0, 20))
       }
     } catch (cause) {
-      setError(cause.name === 'TimeoutError' ? 'The request timed out. Try again.' : cause.message)
+      setError(cause instanceof ApiError ? cause.message : 'Analysis failed. Try again.')
     } finally {
       setPending(false)
     }
@@ -103,14 +118,15 @@ function App() {
             <label htmlFor="submission">{config.label}</label>
             <textarea id="submission" rows={mode === 'text' ? 7 : 3} disabled={pending} required
               value={input} maxLength={config.limit} spellCheck={false} autoComplete="off"
+              aria-describedby={error ? 'submission-count submission-error' : 'submission-count'}
               placeholder={mode === 'text' ? 'Paste an email, SMS, or chat message' : 'Paste a URL or domain'}
-              onChange={event => setDrafts({ ...drafts, [mode]: event.target.value })} />
+              onChange={event => changeDraft(event.target.value)} />
             <div className="form-meta">
               <button className="secondary" type="button" disabled={pending}
-                onClick={() => setDrafts({ ...drafts, [mode]: config.example })}>Use example</button>
-              <span>{input.length.toLocaleString()} / {config.limit.toLocaleString()}</span>
+                onClick={() => changeDraft(config.example)}>Use example</button>
+              <span id="submission-count">{input.length.toLocaleString()} / {config.limit.toLocaleString()}</span>
             </div>
-            {error && <p className="error" role="alert">{error}</p>}
+            {error && <p className="error" id="submission-error" role="alert">{error}</p>}
             <button className="primary" type="submit" disabled={pending}>
               {pending ? 'Analyzing…' : error ? 'Retry analysis' : 'Analyze ' + config.name.toLowerCase()}
             </button>
@@ -137,7 +153,7 @@ function App() {
       </div>
       <section className="panel privacy" id="privacy">
         <h2>Privacy &amp; limitations</h2>
-        <p>Rules check visible patterns and mainly cover English phrases. Every assessment is uncertain. Feedback contributes a category count without retaining your analysis ID or input.</p>
+        <p>Rules check visible patterns and mainly cover English phrases. Every assessment is uncertain. The service keeps the random assessment ID in memory for up to 15 minutes to accept feedback once. It keeps category counts without retaining submitted content.</p>
         <label><input type="checkbox" checked={keepHistory} disabled={pending}
           onChange={event => {
             setKeepHistory(event.target.checked)

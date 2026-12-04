@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
 
 test('analyzes actual message and URL, and clears opt-in history', async ({ page }) => {
   await page.goto('/')
@@ -20,4 +21,19 @@ test('submitted HTML is inert and absent from the result', async ({ page }) => {
   await page.getByRole('button', { name: 'Analyze message' }).click()
   await expect(page.getByText('Few visible signals', { exact: true })).toBeVisible()
   await expect(page.locator('#injected')).toHaveCount(0)
+})
+
+test('dashboard and displayed result pass automated WCAG A/AA checks', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  for (const phase of ['empty', 'result']) {
+    if (phase === 'result') {
+      await page.getByRole('button', { name: 'Use example' }).click()
+      await page.getByRole('button', { name: 'Analyze message' }).click()
+      await expect(page.getByText('Strong warning signals', { exact: true })).toBeVisible()
+    }
+    const results = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
+    expect(results.violations).toEqual([])
+  }
 })

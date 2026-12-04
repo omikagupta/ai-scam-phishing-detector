@@ -7,7 +7,9 @@ from urllib.parse import urlsplit
 
 import idna
 
-VERSION = "rules-1"
+VERSION = "rules-2"
+HIGH_RISK_POINTS = 3
+REVIEW_RISK_POINTS = 1
 SHORTENERS = {"bit.ly", "tinyurl.com", "t.co", "is.gd", "ow.ly"}
 MESSAGE_RULES = (
     (
@@ -56,17 +58,29 @@ def url_signals(value):
         raise ValueError("Whitespace and control characters are invalid in URLs.")
     if "\\" in value:
         raise ValueError("Backslashes are invalid in URLs.")
-    parsed = urlsplit(value if "://" in value else f"https://{value}")
+    explicit_scheme = re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", value)
+    parsed = urlsplit(value if explicit_scheme else f"https://{value}")
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         raise ValueError("Enter an HTTP or HTTPS URL or a domain.")
+    if parsed.netloc.count("@") > 1 or (parsed.username is not None and not explicit_scheme):
+        raise ValueError("Invalid URL authority.")
+    authority = parsed.netloc.rsplit("@", 1)[-1]
+    if ("[" in authority or "]" in authority) and not re.fullmatch(
+        r"\[[0-9a-fA-F:.]+\](?::[0-9]+)?", authority
+    ):
+        raise ValueError("Invalid IPv6 authority.")
     port = parsed.port
-    raw_host = parsed.hostname.rstrip(".")
+    if authority.endswith(":") or port == 0:
+        raise ValueError("Invalid port.")
+    raw_host = parsed.hostname.removesuffix(".")
+    if raw_host.endswith("."):
+        raise ValueError("Invalid empty domain label.")
     findings = []
     try:
         ipaddress.ip_address(raw_host)
     except ValueError:
-        host = idna.encode(raw_host, uts46=True, std3_rules=True).decode("ascii")
-        if "." not in host:
+        host = idna.encode(raw_host, uts46=True, std3_rules=True).decode("ascii").removesuffix(".")
+        if "." not in host or re.fullmatch(r"(?:[0-9]+|0x[0-9a-f]*)", host.split(".")[-1]):
             raise ValueError("Enter a fully qualified domain or IP address.") from None
         if any(label.startswith("xn--") for label in host.split(".")):
             findings.append(
@@ -101,7 +115,7 @@ def text_signals(value):
         if re.search(pattern, normalized)
     ]
     seen = {item["code"] for item in findings}
-    for link in list(LINK.finditer(normalized))[:10]:
+    for link in list(LINK.finditer(value))[:10]:
         try:
             signals = url_signals(link.group().rstrip(").,;!?"))
         except ValueError:
@@ -115,4 +129,6 @@ def text_signals(value):
 
 def risk_band(indicators):
     points = sum(item["weight"] for item in indicators)
-    return "high" if points >= 3 else "review" if points else "low"
+    if points >= HIGH_RISK_POINTS:
+        return "high"
+    return "review" if points >= REVIEW_RISK_POINTS else "low"
