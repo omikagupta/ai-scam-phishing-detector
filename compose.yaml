@@ -1,0 +1,32 @@
+services:
+  api:
+    build: ./backend
+    environment:
+      CORS_ORIGINS: "${CORS_ORIGINS:-}"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2).close()"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    security_opt: ["no-new-privileges:true"]
+    init: true
+    stop_grace_period: 12s
+    networks: [detector]
+  web:
+    build: ./frontend
+    depends_on:
+      api:
+        condition: service_healthy
+    ports: ["127.0.0.1:${WEB_PORT:-8080}:8080"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/health/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    security_opt: ["no-new-privileges:true"]
+    init: true
+    networks: [detector, edge]
+networks:
+  detector:
+    internal: true
+  edge: {}

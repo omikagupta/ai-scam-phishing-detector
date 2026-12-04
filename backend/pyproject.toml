@@ -1,0 +1,15 @@
+[project]
+name = "scam-detector"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = ["fastapi", "uvicorn", "idna"]
+
+[dependency-groups]
+dev = ["httpx", "pytest", "ruff", "pip-audit", "pyyaml"]
+ml = ["scikit-learn"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100

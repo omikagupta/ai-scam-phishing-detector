@@ -1,0 +1,48 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.13.10'
+      - run: uv sync --project backend --locked --group ml
+      - run: uv run --project backend --locked ruff check backend
+      - run: uv run --project backend --locked --group ml pytest -q backend/tests
+      - run: uv export --project backend --locked --no-emit-project --group ml --format requirements-txt --output-file /tmp/detector-requirements.txt
+      - run: uv run --project backend --locked pip-audit --no-deps --disable-pip --strict -r /tmp/detector-requirements.txt
+      - run: npm ci
+        working-directory: frontend
+      - run: npm audit --audit-level=low
+        working-directory: frontend
+      - run: npm run lint && npm run typecheck && npm run build
+        working-directory: frontend
+      - run: npx playwright install --with-deps chromium && npm run test:e2e
+        working-directory: frontend
+      - run: docker compose up --build --wait
+      - if: always()
+        run: docker compose logs --no-color
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: docker run --rm -v "$GITHUB_WORKSPACE:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.28.0 git /repo --redact
