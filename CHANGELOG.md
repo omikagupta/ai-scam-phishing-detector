@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Refined the screening workflow with keyboard navigation, per-mode drafts, clear-draft controls, categorized findings, and separate interpretation and follow-up guidance.
+- Added failure-only Nginx diagnostics with fixed route labels and a Compose regression that checks for raw input leakage.
+- Updated the demo, refreshed screenshots from the running app, and added dark-mode mobile accessibility and focus coverage.
+
 ## 0.2.0
 
 - Added a 15-minute, capacity-limited registry for one-time anonymous feedback and a separate aggregate feedback log event.

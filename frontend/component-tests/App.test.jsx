@@ -6,7 +6,7 @@ import App from '../src/App.jsx'
 
 const assessment = {
   analysis_id: 'test-id', risk_band: 'high', model_version: 'test',
-  indicators: [{ code: 'html', explanation: '<img src="/example" id="payload">', weight: 3 }],
+  indicators: [{ code: '__proto__', explanation: '<img src="/example" id="payload">', weight: 3 }],
   limitations: ['Check the context.'],
 }
 
@@ -27,6 +27,7 @@ test('malformed response is recoverable and editing invalidates the result', asy
   expect((await screen.findByRole('alert')).textContent).toMatch(/invalid assessment/)
   await user.click(screen.getByRole('button', { name: 'Retry analysis' }))
   await screen.findByText('Strong warning signals')
+  expect(screen.getByText('Warning signal').textContent).toBe('Warning signal')
   expect(container.querySelector('#payload')).toBeNull()
   expect(fetch.mock.calls[1][1].redirect).toBe('error')
   await user.type(screen.getByLabelText('Suspicious message'), ' new draft')

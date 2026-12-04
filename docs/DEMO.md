@@ -1,16 +1,18 @@
-# Reproduce the demo
+# 80-second demo
 
-From the root with Docker running:
+Start from the repository root and open the [loopback dashboard](http://127.0.0.1:8080/).
 
 ```sh
 docker compose up --build --wait
 uv run --project backend --locked python scripts/smoke.py
 ```
 
-1. Open [the local dashboard](http://127.0.0.1:8080/). Select **Use example**, then **Analyze message**. Review the urgency and credential warnings.
-2. Switch to URL mode and load its reserved example. Verify the warning about text before @ and review the HTTP and port indicators.
-3. Enable history, start another analysis, and then clear history. Changing the draft invalidates the displayed result.
-4. Choose a category under **Report an incorrect assessment** and deliberately check consent. Feedback is accepted once per recent assessment and does not enter training.
-5. Inspect the model-info response and compare the deployed rule cutoff with the offline research report.
+| Time | On screen |
+|---|---|
+| 0–12 s | Introduce Signal Check as a rule-based screening tool. Point out that submitted URLs stay inactive and low risk cannot establish safety. |
+| 12–32 s | In **Message** mode, select **Use example**, then **Analyze message**. Show the time-pressure and account-request headings, their explanations, and the suggested next step. |
+| 32–52 s | Switch to **URL**, load the reserved example, and select **Analyze URL**. Explain the address structure before the `@`, explicit HTTP, and the unusual port. |
+| 52–68 s | Open **How to interpret this result**. Show the ruleset and explain what the bands mean. Enable **Session history**, run one more example, and clear the stored band. |
+| 68–80 s | Show the [offline evaluation](ML_EVALUATION.md). Explain that transfer results vary by corpus and that the running app has ML inference and confidence disabled. |
 
-To reproduce the screenshots after starting Compose, run `npm ci`, `npx playwright install chromium`, and `node scripts/capture.mjs` from the frontend directory. The two screenshots use the same reserved examples and are captured from the running app.
+To capture the desktop and mobile screenshots from the running Compose app, run `npm ci`, `npx playwright install chromium`, and `node scripts/capture.mjs` from the frontend directory. The script submits only the built-in examples.
