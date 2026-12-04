@@ -12,3 +12,5 @@
 | Model supply chain | Production excludes research code and models. A separate CLI validates bounded, checksum-pinned research artifacts. | Record and independently verify provenance before accepting a digest. |
 
 Input is held transiently for request processing and is excluded from persistent storage. The browser keeps drafts in memory. Local history stores derived result bands and modes, limited to 20 entries. Compose log rotation limits retained bytes per service. Set a time-based retention policy on exported logs and control access to the Docker host.
+
+The gateway runs the pinned Nginx 1.30.8 binary with its own non-root configuration. This version includes the upstream resolver security fix. Treat distribution feeds and the Nginx vendor advisories as separate sources when reviewing future pins. [Nginx advisories](https://nginx.org/en/security_advisories.html)

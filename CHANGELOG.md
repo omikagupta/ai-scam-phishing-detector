@@ -8,6 +8,7 @@
 - Added regression, component, automated accessibility, Compose smoke and controlled load checks.
 - Separated deployed rule cutoffs from tuned baselines and added independent English email and SMS research comparisons.
 - Pinned image digests and added Compose filesystem, process, memory, CPU and log limits.
+- Updated the gateway to Nginx 1.30.8, which includes the upstream resolver security fix, while keeping the process non-root.
 
 ## 0.1.0
 
