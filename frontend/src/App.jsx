@@ -1,122 +1,158 @@
 import { useState } from 'react'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import heroImg from './assets/hero.png'
+import { analyze, report } from './api.js'
 import './App.css'
 
+const modes = {
+  text: { name: 'Message', label: 'Suspicious message', limit: 8000,
+    example: 'Final warning: verify your account immediately and send your code.' },
+  url: { name: 'URL', label: 'Suspicious URL', limit: 2048,
+    example: 'http://support.example@billing.example:8080/' },
+}
+const bands = { low: 'Few visible signals', review: 'Review recommended', high: 'Strong warning signals' }
+
+function Feedback({ id }) {
+  const [status, setStatus] = useState('')
+  const [pending, setPending] = useState(false)
+  async function submit(event) {
+    event.preventDefault()
+    const reason = new FormData(event.currentTarget).get('reason')
+    setPending(true)
+    try {
+      await report(id, reason)
+      setStatus('Feedback submitted.')
+    } catch {
+      setStatus('Feedback could not be sent. Please retry.')
+    } finally {
+      setPending(false)
+    }
+  }
+  return <details>
+    <summary>Report an incorrect assessment</summary>
+    {status !== 'Feedback submitted.' && <form className="feedback" onSubmit={submit}>
+      <label>Reason <select name="reason">
+        <option value="risk_too_low">Risk band too low</option>
+        <option value="risk_too_high">Risk band too high</option>
+        <option value="unclear">Explanation unclear</option>
+      </select></label>
+      <label><input type="checkbox" required /> I agree to send the reason and analysis ID. My input is excluded.</label>
+      <button type="submit" disabled={pending}>Send feedback</button>
+    </form>}
+    <p role="status">{status}</p>
+  </details>
+}
+
 function App() {
-  const [count, setCount] = useState(0)
+  const [mode, setMode] = useState('text')
+  const [drafts, setDrafts] = useState({ text: '', url: '' })
+  const [result, setResult] = useState(null)
+  const [error, setError] = useState('')
+  const [pending, setPending] = useState(false)
+  const [keepHistory, setKeepHistory] = useState(false)
+  const [history, setHistory] = useState([])
+  const config = modes[mode]
+  const input = drafts[mode]
 
-  return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
+  function changeMode(next) {
+    setMode(next)
+    setResult(null)
+    setError('')
+  }
+
+  async function submit(event) {
+    event.preventDefault()
+    const value = input.trim()
+    if (!value || value.length > config.limit) {
+      setError('Enter content within the character limit.')
+      return
+    }
+    setPending(true)
+    setError('')
+    setResult(null)
+    try {
+      const assessment = await analyze(mode, value)
+      setResult(assessment)
+      if (keepHistory) {
+        setHistory(previous => [{ id: assessment.analysis_id, mode, band: assessment.risk_band },
+          ...previous].slice(0, 20))
+      }
+    } catch (cause) {
+      setError(cause.name === 'TimeoutError' ? 'The request timed out. Try again.' : cause.message)
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return <>
+    <header className="top"><div className="brand"><span aria-hidden="true">◎</span> Signal Check</div>
+      <a href="#privacy">Privacy &amp; limitations</a></header>
+    <main>
+      <section className="intro">
+        <p className="eyebrow">SCAM &amp; PHISHING DETECTOR</p>
+        <h1>Check before you trust.</h1>
+        <p>Look for warning signs in an unexpected message or link before you respond.</p>
       </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
+      <div className="workspace">
+        <section className="panel">
+          <h2>Analyze an item</h2>
+          <div className="switch" role="group" aria-label="Analysis type">
+            {Object.entries(modes).map(([key, option]) => <button key={key} type="button"
+              aria-pressed={mode === key} disabled={pending}
+              onClick={() => changeMode(key)}>{option.name}</button>)}
+          </div>
+          <form onSubmit={submit}>
+            <label htmlFor="submission">{config.label}</label>
+            <textarea id="submission" rows={mode === 'text' ? 7 : 3} disabled={pending} required
+              value={input} maxLength={config.limit} spellCheck={false} autoComplete="off"
+              placeholder={mode === 'text' ? 'Paste an email, SMS, or chat message' : 'Paste a URL or domain'}
+              onChange={event => setDrafts({ ...drafts, [mode]: event.target.value })} />
+            <div className="form-meta">
+              <button className="secondary" type="button" disabled={pending}
+                onClick={() => setDrafts({ ...drafts, [mode]: config.example })}>Use example</button>
+              <span>{input.length.toLocaleString()} / {config.limit.toLocaleString()}</span>
+            </div>
+            {error && <p className="error" role="alert">{error}</p>}
+            <button className="primary" type="submit" disabled={pending}>
+              {pending ? 'Analyzing…' : error ? 'Retry analysis' : 'Analyze ' + config.name.toLowerCase()}
+            </button>
+          </form>
+          <p className="note">Links are inspected as text. Submitted items are processed without persistent storage.</p>
+        </section>
+        <section className="panel result" aria-busy={pending} aria-label="Assessment">
+          <h2>Assessment</h2>
+          <div aria-live="polite">
+            {pending ? <div className="loading" role="status">Checking visible signals…</div> :
+              result ? <>
+                <p className={'band ' + result.risk_band}>{bands[result.risk_band]}</p>
+                <p className="note">Rule-based assessment · {result.model_version}</p>
+                {result.indicators.length ? <ul className="signals">{result.indicators.map(item =>
+                  <li key={item.code}>{item.explanation} <span>+{item.weight}</span></li>)}</ul>
+                  : <p>No configured signal matched. Verify unexpected requests independently.</p>}
+                <h3>What to do next</h3>
+                <p>Contact the sender through a channel you already trust. Keep payment details, passwords, and one-time codes private.</p>
+                <ul className="limitations">{result.limitations.map(item => <li key={item}>{item}</li>)}</ul>
+              </> : <p className="empty">Your assessment will appear here after you analyze an item.</p>}
+          </div>
+          {result && <Feedback key={result.analysis_id} id={result.analysis_id} />}
+        </section>
+      </div>
+      <section className="panel privacy" id="privacy">
+        <h2>Privacy &amp; limitations</h2>
+        <p>Rules check visible patterns and mainly cover English phrases. Every assessment is uncertain. Feedback contributes a category count without retaining your analysis ID or input.</p>
+        <label><input type="checkbox" checked={keepHistory} disabled={pending}
+          onChange={event => {
+            setKeepHistory(event.target.checked)
+            if (!event.target.checked) setHistory([])
+          }} /> Keep result bands in this tab until I reload or close it</label>
+        {keepHistory && <>
+          <button type="button" className="secondary clear" disabled={pending || !history.length}
+            onClick={() => setHistory([])}>Clear history</button>
+          {history.length ? <ul>{history.map(item =>
+            <li key={item.id}>{modes[item.mode].name} · {bands[item.band]}</li>)}</ul> :
+            <p>No assessments saved in this tab.</p>}
+        </>}
       </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+    </main>
+  </>
 }
 
 export default App

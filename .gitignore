@@ -1,3 +1,14 @@
-node_modules
+node_modules/
 .env
-dist
+.env.*
+!.env.example
+dist/
+.venv/
+.uv-cache/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+data/
+experiments/
+playwright-report/
+test-results/
