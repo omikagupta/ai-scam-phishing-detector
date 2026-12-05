@@ -16,6 +16,8 @@ docker compose up --build --wait
 
 Open the [local dashboard](http://127.0.0.1:8080/) or check [readiness](http://127.0.0.1:8080/health/ready). Compose publishes the gateway on loopback and keeps the API on an internal network. Run `docker compose down` to stop both services. There is no public deployment. The [deployment runbook](docs/DEPLOYMENT.md) describes the checks required before private ingress.
 
+The separate PostgreSQL overlay enables local accounts and opt-in metadata history. See the [Phase 5 setup and threat model](docs/PHASE_5.md).
+
 For native development, use Python 3.12, uv, and Node 24. Run these in separate terminals:
 
 ```sh

@@ -1,0 +1,45 @@
+import { randomBytes } from 'node:crypto'
+import { chromium, expect } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
+
+const browser = await chromium.launch()
+try {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  const page = await context.newPage()
+  const username = 'browser_' + randomBytes(8).toString('hex')
+  const password = randomBytes(20).toString('hex')
+  await page.goto('http://127.0.0.1:8080/')
+  await page.getByText('Account and saved history', { exact: true }).click()
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await page.getByLabel('Username').fill(username)
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  const accessibility = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
+  expect(accessibility.violations).toEqual([])
+  await page.getByRole('button', { name: 'Register', exact: true }).click()
+  await expect(page.getByText('Account created. Sign in with your username and password.')).toBeVisible()
+  await page.getByLabel('Username').fill(username)
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Log in', exact: true }).click()
+  const save = page.getByRole('checkbox', { name: /Save this assessment/ })
+  await expect(save).toBeVisible()
+  await expect(save).not.toBeChecked()
+  const cookie = (await page.context().cookies()).find(item => item.name === '__Host-signal_session')
+  expect(cookie).toMatchObject({ secure: true, httpOnly: true, sameSite: 'Strict', path: '/' })
+
+  await page.getByRole('button', { name: 'Use example' }).click()
+  await save.check()
+  await page.getByRole('button', { name: 'Analyze message' }).click()
+  await expect(page.getByText('Strong warning signals', { exact: true })).toBeVisible()
+  await expect(save).not.toBeChecked()
+  await page.getByRole('button', { name: 'Show saved history' }).click()
+  await expect(page.getByText(/Message · high · rules/)).toBeVisible()
+  await page.getByText('Delete your account', { exact: true }).click()
+  await page.getByLabel('Confirm your password').fill(password)
+  await page.getByRole('button', { name: 'Permanently delete account' }).click()
+  await expect(page.getByText('Account and saved history deleted.')).toBeVisible()
+  expect((await page.context().cookies()).some(item => item.name === '__Host-signal_session')).toBe(false)
+  console.log('Mobile browser registration, accessibility, secure session, consent and deletion passed.')
+} finally {
+  await browser.close()
+}

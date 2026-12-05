@@ -1,0 +1,14 @@
+.account-panel { margin: 1.2rem 0 2rem; scroll-margin-top: 1rem; }
+.account-panel h2, .account-history h3 { margin-bottom: .45rem; }
+.account-panel > p, .account-history > p { color: var(--muted); }
+.account-actions, .account-fields { display: flex; align-items: end; flex-wrap: wrap; gap: .65rem; margin: .65rem 0; }
+.account-fields label { display: grid; flex: 1 1 11rem; gap: .25rem; }
+.account-fields input, .account-fields select { min-height: 44px; min-width: 0; width: 100%;
+  font: inherit; border: 1px solid var(--control); border-radius: 7px; padding: .5rem .6rem;
+  background: var(--field); color: var(--ink); }
+.account-fields .primary { width: auto; }
+.account-history { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: .8rem; }
+.account-history ul { padding: 0; list-style: none; }
+.account-history li { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap;
+  justify-content: space-between; padding: .45rem 0; border-bottom: 1px solid var(--line); }
+.save-consent { margin: .45rem 0 .6rem; }
