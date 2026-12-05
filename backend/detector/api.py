@@ -138,6 +138,8 @@ def create_app(
                 metrics.database_ready = False
                 raise
             metrics.database_ready = True
+            if store.private:
+                await store.verify_ledger()
         return {"status": "ready", "version": VERSION}
 
     @app.get("/internal/metrics", include_in_schema=False)

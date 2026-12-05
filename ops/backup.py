@@ -1,18 +1,22 @@
 """Encrypted private-stack backup and restore into an isolated database."""
 
 import argparse
+import json
 import os
 import re
+import sqlite3
 import subprocess
+from datetime import datetime
 from pathlib import Path
 from threading import Timer
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-MAGIC = b"signal-check-backup-v1\n"
+from backend.detector.deletion_ledger import Ledger
+
+MAGIC = b"signal-check-backup-v2\n"
 LIMIT = 64 * 1024 * 1024
-UUID = re.compile(rb"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 
 
 def docker(project, *args):
@@ -85,38 +89,48 @@ def decrypt(data, key):
         raise ValueError("Backup integrity verification failed.") from None
 
 
-def active_ids(project):
-    # A single SQL statement gives both allowlists one PostgreSQL snapshot.
-    reply = checked(
+def ledger_from_environment():
+    secrets = Path(os.getenv("PRIVATE_SECRET_DIR", "data/private"))
+    return Ledger.from_paths(
+        Path(os.getenv("PHASE_LEDGER_DIR", str(secrets / "ledger"))) / "events.sqlite",
+        Path(os.getenv("PHASE_WITNESS_DIR", str(secrets / "witness")))
+        / "witness.sqlite",
+        secrets / "ledger-key",
+    )
+
+
+def capture(project, ledger):
+    anchor, _ = ledger.verified()
+    return (
+        json.dumps(anchor[:3], separators=(",", ":")).encode() + b"\n" + dump(project)
+    )
+
+
+def restore(project, target, payload, ledger, cutoff, receipt=None):
+    if not re.fullmatch(r"signal_restore_[a-z0-9_]{1,32}", target):
+        raise ValueError("Restore target must be a new signal_restore_* database.")
+    header, separator, archive = payload.partition(b"\n")
+    if not separator or len(header) > 256 or not archive.startswith(b"PGDMP"):
+        raise ValueError("Backup has no valid ledger anchor.")
+    anchor = json.loads(header)
+    if type(anchor) is not list or len(anchor) != 3:
+        raise ValueError("Invalid backup ledger anchor.")
+    _, records = ledger.verified(anchor=anchor, cutoff=cutoff, receipt=receipt)
+    checked(
         docker(
             project,
             "psql",
-            "-XAt",
+            "-X",
             "-v",
             "ON_ERROR_STOP=1",
             "-U",
             "postgres",
             "-d",
-            "signal",
+            "postgres",
             "-c",
-            "SELECT 'a:' || id::text FROM accounts UNION ALL SELECT 'h:' || id::text "
-            "FROM assessment_history WHERE created_at > now() - interval '30 days'",
+            f"CREATE DATABASE {target} CONNECTION LIMIT 0",
         )
     )
-    groups = {b"a": [], b"h": []}
-    for row in reply.splitlines():
-        kind, sep, ident = row.partition(b":")
-        if not sep or kind not in groups or not UUID.fullmatch(ident):
-            raise ValueError("Unexpected authoritative reconciliation data.")
-        groups[kind].append(ident)
-    return groups
-
-
-def restore(project, target, archive):
-    if not re.fullmatch(r"signal_restore_[a-z0-9_]{1,32}", target):
-        raise ValueError("Restore target must be a new signal_restore_* database.")
-    allowed = active_ids(project)
-    checked(docker(project, "createdb", "-U", "postgres", target))
     checked(
         docker(
             project,
@@ -148,16 +162,16 @@ def restore(project, target, archive):
         archive,
     )
     instructions = (
-        b"BEGIN;\nCREATE TEMP TABLE surviving_accounts(id uuid PRIMARY KEY);\n"
-        b"CREATE TEMP TABLE surviving_history(id uuid PRIMARY KEY);\n"
-        b"COPY surviving_accounts FROM STDIN;\n"
-        + b"".join(x + b"\n" for x in allowed[b"a"])
-        + b"\\.\nCOPY surviving_history FROM STDIN;\n"
-        + b"".join(x + b"\n" for x in allowed[b"h"])
+        b"BEGIN;\nCREATE TEMP TABLE deleted_accounts(id uuid PRIMARY KEY);\n"
+        b"CREATE TEMP TABLE deleted_history(id uuid PRIMARY KEY);\n"
+        b"COPY deleted_accounts FROM STDIN;\n"
+        + b"".join(x.encode("ascii") + b"\n" for x in sorted(records["account"]))
+        + b"\\.\nCOPY deleted_history FROM STDIN;\n"
+        + b"".join(x.encode("ascii") + b"\n" for x in sorted(records["history"]))
         + b"\\.\nDELETE FROM sessions;\nDELETE FROM login_budget;\n"
-        + b"DELETE FROM accounts a WHERE NOT EXISTS (SELECT 1 FROM surviving_accounts s WHERE s.id = a.id);\n"
+        + b"DELETE FROM accounts a WHERE EXISTS (SELECT 1 FROM deleted_accounts s WHERE s.id = a.id);\n"
         + b"DELETE FROM assessment_history h WHERE created_at <= now() - interval '30 days' "
-        + b"OR NOT EXISTS (SELECT 1 FROM surviving_history s WHERE s.id = h.id);\nCOMMIT;\n"
+        + b"OR EXISTS (SELECT 1 FROM deleted_history s WHERE s.id = h.id);\nCOMMIT;\n"
     )
     checked(
         docker(
@@ -177,35 +191,75 @@ def restore(project, target, archive):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=["backup", "restore"])
+    parser.add_argument(
+        "operation",
+        choices=["backup", "restore", "freeze-receipt", "initialize-ledger"],
+    )
     parser.add_argument("--project", default="signal-private")
-    parser.add_argument("--key", type=Path, required=True)
-    parser.add_argument("--archive", type=Path, required=True)
+    parser.add_argument("--key", type=Path)
+    parser.add_argument("--archive", type=Path)
     parser.add_argument("--target")
+    parser.add_argument(
+        "--receipt", type=Path, help="Trusted out-of-band freeze receipt file"
+    )
+    parser.add_argument(
+        "--cutoff", help="Trusted freeze timestamp in ISO 8601 with offset"
+    )
     parser.add_argument("--confirm-writes-frozen", action="store_true")
+    parser.add_argument("--confirm-new-ledger", action="store_true")
     args = parser.parse_args()
     try:
+        ledger = ledger_from_environment()
+        if args.operation == "initialize-ledger":
+            if not args.confirm_new_ledger:
+                raise ValueError("New ledger setup requires explicit confirmation.")
+            ledger.initialize()
+            print("New ledger epoch initialized.")
+            return
+        cutoff = None
+        if args.operation != "backup":
+            if not args.confirm_writes_frozen or not args.cutoff:
+                raise ValueError("Freeze source writes and provide a trusted cutoff.")
+            moment = datetime.fromisoformat(args.cutoff)
+            if moment.utcoffset() is None:
+                raise ValueError("A timezone-aware cutoff is required.")
+            cutoff = int(moment.timestamp())
+        if args.operation == "freeze-receipt":
+            if not args.receipt:
+                raise ValueError("A receipt destination is required.")
+            state, _ = ledger.verified(cutoff=cutoff)
+            with args.receipt.open("x", encoding="ascii") as stream:
+                json.dump(state, stream)
+            return
+        if not args.key or not args.archive:
+            raise ValueError("Supply the backup key and archive paths.")
         with args.key.open("rb") as key_file:
             key = bytes.fromhex(key_file.read(129).decode("ascii").strip())
         if len(key) != 32:
             raise ValueError("Use a 32-byte hex-encoded backup key.")
         if args.operation == "backup":
-            data = encrypt(dump(args.project), key)
+            data = encrypt(capture(args.project, ledger), key)
             with args.archive.open("xb") as stream:
                 stream.write(data)
             print("Encrypted backup written.")
         else:
-            if not args.target or not args.confirm_writes_frozen:
+            if not args.target or not args.receipt:
                 raise ValueError(
-                    "Freeze source writes and supply a new restore target."
+                    "Supply a new restore target and the independent freeze receipt."
                 )
+            with args.receipt.open(encoding="ascii") as stream:
+                receipt = json.loads(stream.read(512))
+            if not isinstance(receipt, list):
+                raise ValueError("Invalid freeze receipt.")
             with args.archive.open("rb") as stream:
-                data = stream.read(LIMIT + 128)
-            if len(data) >= LIMIT + 128:
+                data = stream.read(LIMIT + 512)
+            if len(data) >= LIMIT + 512:
                 raise ValueError("Backup exceeds the local limit.")
-            restore(args.project, args.target, decrypt(data, key))
+            restore(
+                args.project, args.target, decrypt(data, key), ledger, cutoff, receipt
+            )
             print("Isolated restore reconciled; sessions invalidated.")
-    except (OSError, ValueError, subprocess.TimeoutExpired):
+    except (OSError, ValueError, sqlite3.Error, subprocess.TimeoutExpired):
         parser.exit(1, "Backup or restore failed. Keep the restore target isolated.\n")
 
 

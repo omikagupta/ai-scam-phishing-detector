@@ -12,7 +12,7 @@ ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 RUN groupadd --gid 10001 detector && useradd --uid 10001 --gid detector detector
 COPY --from=build /app/.venv /app/.venv
 COPY detector/api.py detector/feedback.py detector/protection.py detector/rules.py detector/
-COPY detector/accounts.py detector/account_store.py detector/metrics.py detector/
+COPY detector/accounts.py detector/account_store.py detector/metrics.py detector/deletion_ledger.py detector/
 COPY detector/migrations/ detector/migrations/
 USER 10001:10001
 EXPOSE 8000

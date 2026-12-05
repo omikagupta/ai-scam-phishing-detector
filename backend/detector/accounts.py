@@ -130,24 +130,34 @@ class Accounts:
             raise HTTPException(401, "Sign in to continue.")
         return row
 
+    async def lock_history(self, conn, user_id):
+        await conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s::text, 782242))", (user_id,)
+        )
+
+    async def record_removed_history(self, removed):
+        if self.store.private:
+            await self.store.record_deletions(
+                [("history", row["id"]) for row in await removed.fetchall()]
+            )
+
     async def save(self, request, result, kind):
         async with self.store.connect() as conn:
             row = await self.session(conn, request, write=True)
             user_id = row["id"]
-            await conn.execute(
-                "SELECT pg_advisory_xact_lock(hashtextextended(%s::text, 782242))", (user_id,)
-            )
+            await self.lock_history(conn, user_id)
             await conn.execute(
                 "INSERT INTO assessment_history (id, user_id, kind, band, version) "
                 "VALUES (%s, %s, %s, %s, %s)",
                 (result.analysis_id, user_id, kind, result.risk_band, result.model_version),
             )
-            await conn.execute(
+            removed = await conn.execute(
                 "DELETE FROM assessment_history WHERE user_id = %s AND id IN "
                 "(SELECT id FROM assessment_history WHERE user_id = %s "
-                "ORDER BY created_at DESC, id DESC OFFSET 200)",
+                "ORDER BY created_at DESC, id DESC OFFSET 200) RETURNING id",
                 (user_id, user_id),
             )
+            await self.record_removed_history(removed)
         audit("history_saved")
 
     def router(self):
@@ -265,7 +275,11 @@ class Accounts:
                 raise HTTPException(401, AUTH_ERROR)
             async with self.store.connect() as conn:
                 current = await self.session(conn, request, write=True)
-                await conn.execute("DELETE FROM accounts WHERE id = %s", (current["id"],))
+                await self.lock_history(conn, current["id"])
+                removed = await conn.execute("DELETE FROM accounts WHERE id = %s", (current["id"],))
+                if not removed.rowcount:
+                    raise HTTPException(401, AUTH_ERROR)
+                await self.store.record_deletions([("account", current["id"])])
             audit("account_deleted")
             return clear_cookie()
 
@@ -294,12 +308,14 @@ class Accounts:
             require_store()
             async with self.store.connect() as conn:
                 row = await self.session(conn, request, write=True)
+                await self.lock_history(conn, row["id"])
                 removed = await conn.execute(
-                    "DELETE FROM assessment_history WHERE id = %s AND user_id = %s",
+                    "DELETE FROM assessment_history WHERE id = %s AND user_id = %s RETURNING id",
                     (body.id, row["id"]),
                 )
                 if not removed.rowcount:
                     raise HTTPException(404, "Assessment not found.")
+                await self.record_removed_history(removed)
             audit("history_deleted")
             return Response(status_code=204)
 
@@ -308,9 +324,11 @@ class Accounts:
             require_store()
             async with self.store.connect() as conn:
                 row = await self.session(conn, request, write=True)
-                await conn.execute(
-                    "DELETE FROM assessment_history WHERE user_id = %s", (row["id"],)
+                await self.lock_history(conn, row["id"])
+                removed = await conn.execute(
+                    "DELETE FROM assessment_history WHERE user_id = %s RETURNING id", (row["id"],)
                 )
+                await self.record_removed_history(removed)
             audit("history_cleared")
             return Response(status_code=204)
 

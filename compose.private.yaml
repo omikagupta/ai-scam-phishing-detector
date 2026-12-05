@@ -30,8 +30,14 @@ services:
       DATABASE_URL: postgresql://signal_runtime@db:5432/signal
       DATABASE_PASSWORD_FILE: /run/secrets/runtime_db_password
       ACCOUNT_DEPLOYMENT: private
+      DELETION_LEDGER_PATH: /var/lib/signal-ledger/events.sqlite
+      DELETION_WITNESS_PATH: /var/lib/signal-witness/witness.sqlite
+      DELETION_KEY_FILE: /run/secrets/deletion_ledger_key
       ACCOUNT_ORIGIN: "${PRIVATE_ORIGIN:-https://127.0.0.1:8443}"
-    secrets: !override [runtime_db_password]
+    volumes:
+      - ${PHASE_LEDGER_DIR:-./data/private/ledger}:/var/lib/signal-ledger
+      - ${PHASE_WITNESS_DIR:-./data/private/witness}:/var/lib/signal-witness
+    secrets: !override [runtime_db_password, deletion_ledger_key]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -57,3 +63,5 @@ secrets:
     file: "${PRIVATE_SECRET_DIR:-./data/private}/tls.crt"
   ingress_key:
     file: "${PRIVATE_SECRET_DIR:-./data/private}/tls.key"
+  deletion_ledger_key:
+    file: "${PRIVATE_SECRET_DIR:-./data/private}/ledger-key"
