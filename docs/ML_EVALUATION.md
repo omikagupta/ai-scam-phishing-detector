@@ -1,5 +1,32 @@
 # Offline evaluation
 
+## ML v2 transfer experiment
+
+**Inference NO-GO.** The fixed comparison evaluated word TF-IDF with logistic regression, character TF-IDF with logistic regression, and character TF-IDF with linear SVM. The three candidates trained on the same 565 Spanish email examples. A 141-row 2024 subset fit sigmoid calibration and a disjoint 142-row subset selected the candidate and decision thresholds. The SVM won on selection average precision (0.991). Thresholds and abstention policy were frozen before scoring the reused Spanish 2025 holdout and external sets. [Protocol and release gates](ML_V2_PROTOCOL.md) · [Full aggregate results](evaluation-ml-v2.json)
+
+| Evaluation set | Word LR F1 | Character LR F1 | Character SVM F1 |
+|---|---:|---:|---:|
+| Spanish email, 2025 | 0.932 | 0.926 | 0.919 |
+| Original English email | 0.551 | 0.409 | 0.468 |
+| Generated English email | 0.751 | 0.711 | 0.677 |
+| MeAJOR English email label proxy, 6,000 sampled | 0.526 | 0.427 | 0.244 |
+| UCI English SMS spam proxy | 0.202 | 0.214 | 0.164 |
+| Synthetic Hindi SMS | 0.595 | 0.615 | 0.466 |
+
+The SVM reached 0.990 average precision on Spanish email, but effective recall after abstention was 0.792 and ten-bin calibration error was 0.115. Both missed the release gates. The same SVM reached 0.286 average precision on original English email. Transfer issues include a large change in class prevalence, source and channel changes, and non-equivalent labels. The experiment cannot isolate each factor's causal effect. Character features improved some SMS stress-test results, but the shortfall on real transfer and the lack of representative two-class holdouts prevent scope approval.
+
+Agarwal et al. published the IMC 2025 corpus of smishing reports collected from public forums under CC BY 4.0. The pipeline verifies the pinned publisher CSV SHA-256, uses original text and publisher language labels, and discards metadata, translations and any normalized fingerprint seen in SpaPhish. The corpus is positive-only and subject to reporting and collection bias. After deduplication the selected SVM had 73.4% recall on 15,433 English positives and 53.4% on 161 Hindi positives. Counting abstained positives as misses reduced recall to 42.9% and 5.6%, respectively. Coverage was 49.4% and 14.3%. These rows cannot measure accuracy, precision or calibration. A matched legitimate comparison set remains unavailable. [Pinned IMC dataset and license](https://github.com/reportsmishing/Smishing-Dataset-IMC25/tree/a6175560b57387199871e51fbef6bc523d2516b4) · [Paper](https://doi.org/10.1145/3730567.3764431)
+
+To reproduce, prepare the ignored inputs listed below and save the pinned IMC publisher file `dataset/final_dataset_output.csv` as `data/imc-smishing.csv`. Run from `backend`:
+
+```sh
+uv run --locked --group ml python -m detector.evaluate_v2 --data ../data --output ../experiments/ml-v2
+```
+
+The output includes aggregate metrics and an unapproved candidate with an empty scope list. Raw datasets and candidate artifacts remain outside Git. The standalone inference module is disabled unless `SIGNAL_CHECK_ML_INFERENCE=1`. An enabled operator must supply `SIGNAL_CHECK_ML_ARTIFACT` and an independently trusted `SIGNAL_CHECK_ML_SHA256`. Missing or invalid artifact configuration fails closed. Even with valid integrity, an unapproved scope, low vocabulary coverage or uncertainty returns an abstention without a probability. The public API and container do not call this module.
+
+## Baseline evaluation
+
 ## Provenance and leakage controls
 
 Train on SpaPhish v5, an anonymized Spanish email corpus annotated by multiple reviewers and licensed CC BY 4.0. The converter verifies the publisher CSV SHA-256, keeps subject and body, and uses only the message year for chronological splitting. It excludes 24 undated rows. The training pipeline limits input to 8,000 characters, normalizes case, Unicode and whitespace in fingerprints, and replaces URL and standalone digit runs before deduplicating. Conflicting labels are discarded. When a duplicate appears in multiple periods, its earliest recorded copy is retained. This catches exact and some template variants. Campaign-level near duplicates, source-correlated signals, and redaction artifacts may remain. [SpaPhish dataset](https://data.mendeley.com/datasets/hz2d6gz7pc/5) · [Research article](https://pmc.ncbi.nlm.nih.gov/articles/PMC13273897/)
