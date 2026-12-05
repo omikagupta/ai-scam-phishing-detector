@@ -108,3 +108,57 @@ def test_missing_witness_blocks_private_erasure(ledger):
         asyncio.run(store.record_deletions([("account", IDENT)]))
     assert failure.value.status_code == 503
     assert IDENT not in failure.value.detail
+
+
+def test_current_receipt_rejects_joint_rollback_and_replay(ledger, monkeypatch):
+    store, _ = ledger
+    old_receipt, _ = store.verified()
+    snapshots = [(path, path.read_bytes()) for path in (store.data, store.witness)]
+    # Both checkpoints have the same timestamp. The exact head must provide the fence.
+    store.update([("account", IDENT)])
+    current_receipt, _ = store.verified()
+    payload = json.dumps(old_receipt[:3]).encode() + b"\nPGDMP"
+    monkeypatch.setattr(backup, "checked", lambda *_: pytest.fail("Unexpected database access"))
+    with pytest.raises(LedgerError):
+        backup.restore("test", "signal_restore_test", payload, store, 1000, old_receipt)
+    for path, snapshot in snapshots:
+        path.write_bytes(snapshot)
+    with pytest.raises(LedgerError):
+        backup.restore("test", "signal_restore_test", payload, store, 1000, current_receipt)
+    # A replayed receipt and matching files need the external incident-register check.
+    assert store.verified(cutoff=1000, receipt=old_receipt)[1] == {
+        "account": set(),
+        "history": set(),
+    }
+
+
+@pytest.mark.parametrize("side", ["data", "witness"])
+def test_commit_failure_preserves_acknowledgement_fence(ledger, monkeypatch, side):
+    store, _ = ledger
+    connection = store.connection
+
+    def connect(path):
+        conn = connection(path)
+        if path == getattr(store, side):
+
+            def authorize(action, operation, *_):
+                if action == sqlite3.SQLITE_TRANSACTION and operation == "COMMIT":
+                    return sqlite3.SQLITE_DENY
+                return sqlite3.SQLITE_OK
+
+            conn.set_authorizer(authorize)
+        return conn
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "connection", connect)
+        with pytest.raises(sqlite3.DatabaseError):
+            store.update([("account", IDENT)])
+    if side == "data":
+        assert store.verified()[0][1] == 0
+    else:
+        with pytest.raises(LedgerError, match="independent witness disagree"):
+            store.health()
+        with pytest.raises(LedgerError, match="independent witness disagree"):
+            store.verified()
+        with pytest.raises(LedgerError, match="independent witness disagree"):
+            store.update([("account", OTHER)])
