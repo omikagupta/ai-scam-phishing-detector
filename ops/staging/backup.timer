@@ -1,0 +1,10 @@
+[Unit]
+Description=Schedule Signal Check encrypted off-host backups
+
+[Timer]
+OnCalendar=*-*-* 00,12:00:00 UTC
+Persistent=true
+Unit=signal-backup.service
+
+[Install]
+WantedBy=timers.target
