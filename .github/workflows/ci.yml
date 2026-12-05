@@ -36,6 +36,12 @@ jobs:
         working-directory: frontend
       - run: npx playwright install --with-deps chromium && npm run test:e2e
         working-directory: frontend
+      - name: Verify staging stays bound to the private interface
+        run: |
+          docker compose --env-file ops/staging/staging.env.example -f compose.yaml -f compose.accounts.yaml -f compose.private.yaml -f ops/staging/compose.staging.yaml config --format json |
+            python3 -c 'import json, sys; services = json.load(sys.stdin)["services"]; ports = services["web"]["ports"]; assert len(ports) == 1 and ports[0]["host_ip"] == "10.180.0.1"; assert all(not services[s].get("ports") for s in ("api", "db", "migrate"))'
+          sh -n ops/staging/backup.sh
+          systemd-analyze calendar '*-*-* 00,12:00:00 UTC'
       - run: docker compose up --build --wait
       - name: Verify patched non-root runtime
         run: |

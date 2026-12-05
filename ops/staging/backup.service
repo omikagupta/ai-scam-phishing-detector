@@ -1,0 +1,16 @@
+[Unit]
+Description=Signal Check encrypted off-host backup
+Wants=network-online.target
+After=network-online.target docker.service
+RequiresMountsFor=/srv/signal-ledger /srv/signal-witness
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/signal-check
+EnvironmentFile=/etc/signal/staging.env
+EnvironmentFile=/etc/signal/backup.env
+UMask=0077
+TimeoutStartSec=15min
+NoNewPrivileges=true
+PrivateTmp=true
+ExecStart=/bin/sh /srv/signal-check/ops/staging/backup.sh
