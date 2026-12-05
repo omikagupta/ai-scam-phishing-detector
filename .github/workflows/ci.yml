@@ -22,8 +22,8 @@ jobs:
         with:
           version: '0.13.10'
       - run: uv sync --project backend --locked --group ml --group ops
-      - run: uv run --project backend --locked ruff check backend
-      - run: uv run --project backend --locked --group ml pytest -q backend/tests
+      - run: uv run --project backend --locked ruff check backend ops
+      - run: uv run --project backend --locked --group ml --group ops pytest -q backend/tests
       - run: uv export --project backend --locked --no-emit-project --group ml --group ops --format requirements-txt --output-file /tmp/detector-requirements.txt
       - run: uv run --project backend --locked pip-audit --no-deps --disable-pip --strict -r /tmp/detector-requirements.txt
       - run: npm ci
@@ -67,9 +67,9 @@ jobs:
           EDGE_SUBNET: 10.231.197.16/28
           STORAGE_SUBNET: 10.231.197.32/28
         run: |
-          uv run --project backend --locked --group ops python ops/rehearse.py prepare
+          uv run --project backend --locked --group ops python -m ops.rehearse prepare
           docker compose -p signal-private -f compose.yaml -f compose.accounts.yaml -f compose.private.yaml up --build --scale api=2 --wait
-          uv run --project backend --locked --group ops python ops/rehearse.py verify
+          uv run --project backend --locked --group ops python -m ops.rehearse verify
   secrets:
     runs-on: ubuntu-latest
     timeout-minutes: 5

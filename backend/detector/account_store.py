@@ -5,12 +5,15 @@ import hashlib
 import hmac
 import os
 import secrets
+import sqlite3
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 import psycopg
 from fastapi import HTTPException
 from psycopg.rows import dict_row
+
+from detector.deletion_ledger import Ledger
 
 MIGRATIONS = Path(__file__).with_name("migrations")
 DUMMY_HASH = bytes(48)
@@ -21,6 +24,7 @@ class AccountStore:
         self.dsn = dsn
         self.password = password
         self.private = private
+        self.ledger = None
         self.hash_slots = asyncio.Semaphore(2)
 
     @classmethod
@@ -48,6 +52,29 @@ class AccountStore:
                 yield connection
         except psycopg.Error:
             raise HTTPException(503, "Account storage is temporarily unavailable.") from None
+
+    async def record_deletions(self, records):
+        if self.private and records:
+            try:
+                await asyncio.to_thread(self.ledger.update, records)
+            except (OSError, ValueError, sqlite3.Error):
+                raise HTTPException(
+                    503, "Deletion verification is temporarily unavailable."
+                ) from None
+
+    async def verify_ledger(self):
+        try:
+            await asyncio.to_thread(self.ledger.health)
+        except (OSError, ValueError, sqlite3.Error):
+            raise HTTPException(503, "Deletion verification is temporarily unavailable.") from None
+
+    async def heartbeat(self, audit):
+        while True:
+            await asyncio.sleep(30)
+            try:
+                await asyncio.to_thread(self.ledger.update)
+            except (OSError, ValueError, sqlite3.Error):
+                audit("deletion_ledger_unavailable")
 
     async def migrate(self):
         async with self.connect() as conn:
@@ -170,6 +197,15 @@ class AccountStore:
     async def lifecycle(self, audit):
         if self.private:
             await self.verify_schema()
+            self.ledger = Ledger.from_paths(
+                os.environ["DELETION_LEDGER_PATH"],
+                os.environ["DELETION_WITNESS_PATH"],
+                os.environ["DELETION_KEY_FILE"],
+            )
+            try:
+                await asyncio.to_thread(self.ledger.verified)
+            except (OSError, ValueError, sqlite3.Error):
+                raise RuntimeError("Deletion ledger startup verification failed.") from None
         else:
             await self.migrate()
         await self.cleanup()
@@ -182,13 +218,16 @@ class AccountStore:
                 except HTTPException:
                     audit("retention_retry")
 
-        task = asyncio.create_task(housekeeping())
+        tasks = [asyncio.create_task(housekeeping())]
+        if self.private:
+            tasks.append(asyncio.create_task(self.heartbeat(audit)))
         try:
             yield
         finally:
-            task.cancel()
+            for task in tasks:
+                task.cancel()
             with suppress(asyncio.CancelledError):
-                await task
+                await asyncio.gather(*tasks)
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ import argparse
 import http.client
 import ipaddress
 import json
+import os
 import secrets
 import ssl
 import subprocess
@@ -11,16 +12,25 @@ import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from backup import checked, decrypt, docker, dump, encrypt, restore
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
-PROJECT = "signal-private"
-PORT = 8443
+from ops.backup import (
+    capture,
+    checked,
+    decrypt,
+    docker,
+    encrypt,
+    ledger_from_environment,
+    restore,
+)
+
+PROJECT = os.getenv("REHEARSAL_PROJECT", "signal-private")
+PORT = int(os.getenv("PRIVATE_PORT", "8443"))
 ORIGIN = f"https://127.0.0.1:{PORT}"
-SECRET_DIR = Path("data/private")
+SECRET_DIR = Path(os.getenv("PRIVATE_SECRET_DIR", "data/private"))
 ACCOUNT = "/api/v1/account/"
 ANALYZE = "/api/v1/analyze/text"
 MARKER = "phase6-probe-" + secrets.token_hex(6)
@@ -41,8 +51,17 @@ def prepare():
         "migration-password",
         "runtime-password",
         "backup-key",
+        "ledger-key",
     ):
         (SECRET_DIR / name).write_text(secrets.token_hex(32), encoding="ascii")
+    ledger = ledger_from_environment()
+    for path in (ledger.data, ledger.witness):
+        path.parent.mkdir(mode=0o700)
+        # Disposable local fixture. The enclosing secret directory is owner-only.
+        path.parent.chmod(0o777)
+    ledger.initialize()
+    for path in (ledger.data, ledger.witness):
+        path.chmod(0o666)
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name(
         [x509.NameAttribute(NameOID.COMMON_NAME, "Signal Check local rehearsal")]
@@ -327,8 +346,9 @@ def verify():
 
     key = bytes.fromhex((SECRET_DIR / "backup-key").read_text())
     encrypted_file = SECRET_DIR / f"rehearsal-{suffix}.enc"
+    ledger = ledger_from_environment()
     with encrypted_file.open("xb") as stream:
-        stream.write(encrypt(dump(PROJECT), key))
+        stream.write(encrypt(capture(PROJECT, ledger), key))
     archive = encrypted_file.read_bytes()
     try:
         decrypt(archive[:-1] + bytes([archive[-1] ^ 1]), key)
@@ -336,6 +356,31 @@ def verify():
         pass
     else:
         raise AssertionError("Tampered encrypted backup accepted")
+    witness = ledger.witness
+    detached = witness.with_suffix(".detached")
+    witness.rename(detached)
+    try:
+        assert call("/health/ready", replica=1)[0] == 503
+        assert call(ANALYZE, {"text": MARKER}, replica=2)[0] == 200
+        assert (
+            call(
+                ACCOUNT + "history/delete",
+                {"id": analysis["analysis_id"]},
+                session=first,
+                replica=1,
+            )[0]
+            == 503
+        )
+        assert (
+            sql(
+                "SELECT count(*) FROM assessment_history WHERE id = "
+                f"'{analysis['analysis_id']}'"
+            )
+            == "1"
+        )
+    finally:
+        detached.rename(witness)
+    cutoff = int(time.time())
     assert (
         call(
             ACCOUNT + "history/delete",
@@ -351,8 +396,13 @@ def verify():
     )
     assert call(ACCOUNT + "session", session=second, replica=1)[1]["account"] is None
     target = "signal_restore_" + suffix
-    restore(PROJECT, target, decrypt(archive, key))
+    receipt, _ = ledger.verified(cutoff=cutoff)
+    restore(PROJECT, target, decrypt(archive, key), ledger, cutoff, receipt)
     assert sql("SELECT count(*) FROM sessions", target) == "0"
+    assert (
+        sql(f"SELECT datconnlimit FROM pg_database WHERE datname = '{target}'", target)
+        == "0"
+    )
     assert (
         sql(
             f"SELECT username FROM accounts WHERE username IN ('p6a_{suffix}', 'p6b_{suffix}')",
