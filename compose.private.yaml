@@ -1,0 +1,59 @@
+# Layer with compose.yaml and compose.accounts.yaml, using a fresh private volume.
+services:
+  db:
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
+    volumes:
+      - ./ops/bootstrap-roles.sh:/docker-entrypoint-initdb.d/001-roles.sh:ro
+    secrets: [db_password, migration_db_password, runtime_db_password]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "signal"]
+  migrate:
+    build: ./backend
+    command: ["python", "-m", "detector.account_store"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    networks: [storage]
+    environment:
+      DATABASE_URL: postgresql://signal_migrator@db:5432/signal
+      DATABASE_PASSWORD_FILE: /run/secrets/migration_db_password
+      ACCOUNT_DEPLOYMENT: private
+    secrets: [migration_db_password]
+    depends_on:
+      db:
+        condition: service_healthy
+  api:
+    environment:
+      DATABASE_URL: postgresql://signal_runtime@db:5432/signal
+      DATABASE_PASSWORD_FILE: /run/secrets/runtime_db_password
+      ACCOUNT_DEPLOYMENT: private
+      ACCOUNT_ORIGIN: "${PRIVATE_ORIGIN:-https://127.0.0.1:8443}"
+    secrets: !override [runtime_db_password]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+  web:
+    ports: !override ["127.0.0.1:${PRIVATE_PORT:-8443}:8080"]
+    volumes:
+      - ./ops/nginx-tls.conf:/etc/nginx/listen.conf:ro
+    secrets: [ingress_certificate, ingress_key]
+    healthcheck:
+      # Container-local probe only. The external smoke verifies the certificate.
+      test: ["CMD", "wget", "--no-check-certificate", "-q", "-O", "/dev/null", "https://127.0.0.1:8080/health/ready"]
+
+volumes:
+  account_data:
+    name: "${COMPOSE_PROJECT_NAME:-signal-check}_private_account_data"
+
+secrets:
+  migration_db_password:
+    file: "${PRIVATE_SECRET_DIR:-./data/private}/migration-password"
+  runtime_db_password:
+    file: "${PRIVATE_SECRET_DIR:-./data/private}/runtime-password"
+  ingress_certificate:
+    file: "${PRIVATE_SECRET_DIR:-./data/private}/tls.crt"
+  ingress_key:
+    file: "${PRIVATE_SECRET_DIR:-./data/private}/tls.key"

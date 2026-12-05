@@ -86,11 +86,15 @@ class Accounts:
         if request.headers.getlist("origin") != [self.origin]:
             raise HTTPException(403, "Request origin is not allowed.")
 
-    def limit_username(self, username):
+    async def limit_username(self, username):
+        key = token_digest(username)
+        if self.store.private:
+            if not await self.store.admit_login(key):
+                raise HTTPException(429, "Too many login attempts.", headers={"Retry-After": "300"})
+            return
         now = self.clock()
         while self.login_windows and next(iter(self.login_windows.values()))[0] <= now - 300:
             self.login_windows.popitem(last=False)
-        key = token_digest(username)
         start, count = self.login_windows.get(key, (now, 0))
         if count >= 10 or (key not in self.login_windows and len(self.login_windows) >= 4096):
             raise HTTPException(429, "Too many login attempts.", headers={"Retry-After": "300"})
@@ -130,7 +134,9 @@ class Accounts:
         async with self.store.connect() as conn:
             row = await self.session(conn, request, write=True)
             user_id = row["id"]
-            await conn.execute("SELECT id FROM accounts WHERE id = %s FOR UPDATE", (user_id,))
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s::text, 782242))", (user_id,)
+            )
             await conn.execute(
                 "INSERT INTO assessment_history (id, user_id, kind, band, version) "
                 "VALUES (%s, %s, %s, %s, %s)",
@@ -193,7 +199,7 @@ class Accounts:
             self.require_origin(request)
             require_store()
             username = body.username.lower()
-            self.limit_username(username)
+            await self.limit_username(username)
             async with self.store.connect() as conn:
                 user = await (
                     await conn.execute(
@@ -206,7 +212,8 @@ class Accounts:
             token = secrets.token_urlsafe(32)
             async with self.store.connect() as conn:
                 await conn.execute(
-                    "SELECT id FROM accounts WHERE id = %s FOR UPDATE", (user["id"],)
+                    "SELECT pg_advisory_xact_lock(hashtextextended(%s::text, 782242))",
+                    (user["id"],),
                 )
                 old = self.cookie(request)
                 if old:

@@ -21,10 +21,10 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           version: '0.13.10'
-      - run: uv sync --project backend --locked --group ml
+      - run: uv sync --project backend --locked --group ml --group ops
       - run: uv run --project backend --locked ruff check backend
       - run: uv run --project backend --locked --group ml pytest -q backend/tests
-      - run: uv export --project backend --locked --no-emit-project --group ml --format requirements-txt --output-file /tmp/detector-requirements.txt
+      - run: uv export --project backend --locked --no-emit-project --group ml --group ops --format requirements-txt --output-file /tmp/detector-requirements.txt
       - run: uv run --project backend --locked pip-audit --no-deps --disable-pip --strict -r /tmp/detector-requirements.txt
       - run: npm ci
         working-directory: frontend
@@ -58,6 +58,18 @@ jobs:
           fi
       - if: always()
         run: docker compose logs --no-color
+      - name: Rehearse private TLS, replica security, restore and recovery
+        env:
+          DB_PASSWORD_FILE: ./data/private/admin-password
+          DETECTOR_SUBNET: 10.231.197.0/28
+          DETECTOR_DYNAMIC_RANGE: 10.231.197.8/29
+          DETECTOR_WEB_IP: 10.231.197.2
+          EDGE_SUBNET: 10.231.197.16/28
+          STORAGE_SUBNET: 10.231.197.32/28
+        run: |
+          uv run --project backend --locked --group ops python ops/rehearse.py prepare
+          docker compose -p signal-private -f compose.yaml -f compose.accounts.yaml -f compose.private.yaml up --build --scale api=2 --wait
+          uv run --project backend --locked --group ops python ops/rehearse.py verify
   secrets:
     runs-on: ubuntu-latest
     timeout-minutes: 5
