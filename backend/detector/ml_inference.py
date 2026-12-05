@@ -78,7 +78,8 @@ def make_analyzer(kind):
 
 
 def selective_mask(probability, coverage, threshold):
-    return (abs(probability - threshold) > UNCERTAINTY_MARGIN) & (
+    # Keep floating-point representations of the closed endpoints inside the band.
+    return (abs(probability - threshold) > UNCERTAINTY_MARGIN + 1e-15) & (
         coverage >= MIN_VOCABULARY_COVERAGE
     )
 

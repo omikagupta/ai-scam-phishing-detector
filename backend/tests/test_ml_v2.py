@@ -5,9 +5,10 @@ import pytest
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
+from sklearn.svm import LinearSVC
 
 from detector.evaluate_v2 import partition, proportional_sample, report_positive_only, report_scores
-from detector.ml_inference import ARTIFACT_VERSION, Artifact, InferenceEngine
+from detector.ml_inference import ARTIFACT_VERSION, Artifact, InferenceEngine, selective_mask
 
 
 def artifact(**overrides):
@@ -105,6 +106,44 @@ def test_coverage_keeps_abstained_positives_in_recall_denominator():
     positive_only = report_positive_only(scores[1:], coverage[1:], 0.50)
     assert positive_only["precision_ap_and_calibration"] is None
     assert positive_only["selective"]["effective_recall"] == pytest.approx(1 / 3)
+
+
+def test_closed_uncertainty_band_and_coverage_boundary():
+    # With subtraction, 0.8 - 0.7 rounds above 0.1 and incorrectly scores.
+    assert not selective_mask(0.8, 1.0, 0.7)
+    assert not selective_mask(0.7 - 0.1, 1.0, 0.7)
+    assert not selective_mask(0.7, 1.0, 0.7)
+    assert selective_mask(0.80000000000001, 0.2, 0.7)
+    assert not selective_mask(0.9, np.nextafter(0.2, 0), 0.7)
+
+
+def test_calibrated_character_svm_prediction_matches_pipeline(tmp_path):
+    texts = ["normal message", "normal lunch", "payment warning", "payment request"]
+    labels = [0, 0, 1, 1]
+    pipeline = make_pipeline(
+        TfidfVectorizer(analyzer="char", ngram_range=(3, 5), sublinear_tf=True), LinearSVC()
+    ).fit(texts, labels)
+    margins = pipeline.decision_function(texts).reshape(-1, 1)
+    calibration = LogisticRegression(C=100).fit(margins, labels)
+    vectorizer, svm = [value for _, value in pipeline.steps]
+    path = tmp_path / "artifact.json"
+    fixture = artifact(
+        analyzer="char",
+        features=vectorizer.get_feature_names_out().tolist(),
+        idf=vectorizer.idf_.tolist(),
+        coefficients=svm.coef_[0].tolist(),
+        intercept=float(svm.intercept_[0]),
+        calibration_slope=float(calibration.coef_[0, 0]),
+        calibration_intercept=float(calibration.intercept_[0]),
+    )
+    path.write_text(fixture.model_dump_json(), encoding="utf-8")
+    engine = InferenceEngine.from_environment(env_for(path))
+    for text, probability in zip(texts, calibration.predict_proba(margins)[:, 1], strict=True):
+        score = engine.predict(text, language="en", channel="email")
+        assert score.probability == pytest.approx(probability)
+        assert score.label == (
+            "phishing" if probability >= fixture.threshold else "below_threshold"
+        )
 
 
 def test_proportional_sampling_is_deterministic_and_bounded():
