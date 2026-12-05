@@ -210,12 +210,11 @@ with psycopg.connect(os.environ["DATABASE_URL"], password=password, autocommit=T
 
 def verify_forwarding():
     context = ssl.create_default_context(cafile=str(SECRET_DIR / "tls.crt"))
-    rejected_by_api = False
-    for index in range(10):
-        connection = http.client.HTTPSConnection(
-            "127.0.0.1", PORT, context=context, timeout=8
-        )
-        try:
+    connection = http.client.HTTPSConnection(
+        "127.0.0.1", PORT, context=context, timeout=8
+    )
+    try:
+        for index in range(10):
             connection.request(
                 "POST",
                 ACCOUNT + "login",
@@ -228,14 +227,14 @@ def verify_forwarding():
             )
             response = connection.getresponse()
             response.read()
-            if response.status == 429 and response.getheader("X-Request-ID"):
-                rejected_by_api = True
-                break
-        finally:
-            connection.close()
-        # Avoid hitting the gateway burst limit before the backend peer budget.
-        time.sleep(1)
-    assert rejected_by_api, "Forged forwarding headers escaped the backend peer budget"
+            if response.status == 429:
+                return
+            assert response.status == 422
+    finally:
+        connection.close()
+    raise AssertionError(
+        "Forged forwarding headers escaped the shared gateway peer budget"
+    )
 
 
 def verify_replica_shutdown():

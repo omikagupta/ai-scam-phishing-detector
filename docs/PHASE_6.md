@@ -13,7 +13,7 @@ The bootstrap administrator provisions a schema owner for migrations and a disti
 
 ## Reliability and telemetry
 
-Nginx overwrites forwarded identity and applies shared per-client gateway limits. Uvicorn accepts forwarded identity only from the gateway address. The private profile assumes a direct, single HTTPS gateway. A second proxy requires an explicitly configured and verified trust boundary. Multiple gateways require shared or independently coordinated admission controls.
+Nginx overwrites forwarded identity and applies shared per-client gateway limits, including a separate eight-per-minute rate for registration, login and account deletion with a seven-request burst allowance. Uvicorn accepts forwarded identity only from the gateway address. The private profile assumes a direct, single HTTPS gateway. A second proxy requires an explicitly configured and verified trust boundary. Multiple gateways require shared or independently coordinated admission controls.
 
 Sessions and the bounded login budget are PostgreSQL-backed across replicas. The login budget uses keyed buckets and a single atomic write. Rare bucket collisions share a budget. Anonymous screening can continue during a database interruption. Persistence and account endpoints fail closed. Feedback IDs remain in the analyzer process; the gateway uses consistent client hashing to keep analyses and feedback together during steady operation. A replica restart or route change can invalidate recent feedback IDs. This profile does not guarantee feedback availability during failover.
 
