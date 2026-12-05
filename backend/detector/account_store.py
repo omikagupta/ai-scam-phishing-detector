@@ -17,9 +17,10 @@ DUMMY_HASH = bytes(48)
 
 
 class AccountStore:
-    def __init__(self, dsn, password=None):
+    def __init__(self, dsn, password=None, *, private=False):
         self.dsn = dsn
         self.password = password
+        self.private = private
         self.hash_slots = asyncio.Semaphore(2)
 
     @classmethod
@@ -28,7 +29,11 @@ class AccountStore:
         if not dsn:
             return None
         path = os.getenv("DATABASE_PASSWORD_FILE")
-        return cls(dsn, Path(path).read_text(encoding="utf-8").strip() if path else None)
+        return cls(
+            dsn,
+            Path(path).read_text(encoding="utf-8").strip() if path else None,
+            private=os.getenv("ACCOUNT_DEPLOYMENT") == "private",
+        )
 
     @asynccontextmanager
     async def connect(self):
@@ -74,9 +79,55 @@ class AccountStore:
                     "INSERT INTO schema_migrations (version, sha256) VALUES (%s, %s)",
                     (path.name, checksum),
                 )
+            if self.private:
+                await conn.execute("GRANT SELECT ON schema_migrations TO signal_runtime")
+                await conn.execute(
+                    "GRANT SELECT, INSERT, DELETE ON accounts, sessions, assessment_history "
+                    "TO signal_runtime"
+                )
+                await conn.execute(
+                    "GRANT SELECT, INSERT, UPDATE, DELETE ON login_budget TO signal_runtime"
+                )
+
+    async def verify_schema(self):
+        expected = {
+            path.name: hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+            for path in MIGRATIONS.glob("*.sql")
+        }
+        async with self.connect() as conn:
+            rows = await (
+                await conn.execute("SELECT version, sha256 FROM schema_migrations")
+            ).fetchall()
+        if not expected or expected != {row["version"]: row["sha256"] for row in rows}:
+            raise RuntimeError("Account schema is not at the expected revision")
+
+    async def admit_login(self, digest):
+        # A fixed bucket count bounds storage even during distributed abuse.
+        if not self.password:
+            raise HTTPException(503, "Shared login protection is unavailable.")
+        keyed = hmac.digest(self.password.encode(), b"login-budget:" + digest, "sha256")
+        bucket = int.from_bytes(keyed[:2], "big")
+        async with self.connect() as conn:
+            cursor = await conn.execute(
+                "INSERT INTO login_budget (bucket, expires_at, attempts) "
+                "VALUES (%s, now() + interval '5 minutes', 1) ON CONFLICT (bucket) DO UPDATE SET "
+                "attempts = CASE WHEN login_budget.expires_at <= now() THEN 1 "
+                "ELSE login_budget.attempts + 1 END, "
+                "expires_at = CASE WHEN login_budget.expires_at <= now() "
+                "THEN EXCLUDED.expires_at ELSE login_budget.expires_at END "
+                "WHERE login_budget.expires_at <= now() OR login_budget.attempts < 10",
+                (bucket,),
+            )
+            return cursor.rowcount == 1
 
     async def cleanup(self):
         async with self.connect() as conn:
+            locked = await (
+                await conn.execute("SELECT pg_try_advisory_xact_lock(782243) AS locked")
+            ).fetchone()
+            if not locked["locked"]:
+                return
+            await conn.execute("DELETE FROM login_budget WHERE expires_at <= now()")
             await conn.execute("DELETE FROM sessions WHERE expires_at <= now()")
             await conn.execute(
                 "DELETE FROM assessment_history WHERE created_at <= now() - interval '30 days'"
@@ -117,7 +168,10 @@ class AccountStore:
 
     @asynccontextmanager
     async def lifecycle(self, audit):
-        await self.migrate()
+        if self.private:
+            await self.verify_schema()
+        else:
+            await self.migrate()
         await self.cleanup()
 
         async def housekeeping():
@@ -135,3 +189,13 @@ class AccountStore:
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
+
+
+if __name__ == "__main__":
+    store = AccountStore.from_environment()
+    if not store or not store.private:
+        raise SystemExit("Use the private migration service configuration.")
+    try:
+        asyncio.run(store.migrate())
+    except (HTTPException, OSError, RuntimeError):
+        raise SystemExit("Account schema migration failed.") from None

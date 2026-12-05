@@ -18,6 +18,8 @@ Open the [local dashboard](http://127.0.0.1:8080/) or check [readiness](http://1
 
 The separate PostgreSQL overlay enables local accounts and opt-in metadata history. See the [Phase 5 setup and threat model](docs/PHASE_5.md).
 
+For HTTPS, two API replicas, operational metrics and encrypted restore rehearsal, see the [Phase 6 private operations profile](docs/PHASE_6.md).
+
 For native development, use Python 3.12, uv, and Node 24. Run these in separate terminals:
 
 ```sh

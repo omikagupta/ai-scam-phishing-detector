@@ -80,6 +80,7 @@ class Protection:
         account_posts=(),
         account_gets=(),
         auth_limits=(),
+        metrics=None,
     ):
         self.app = app
         self.timeout = timeout
@@ -92,6 +93,7 @@ class Protection:
         self.get_paths = frozenset(account_gets)
         self.log_paths = LOG_PATHS.union(account_posts, account_gets)
         self.auth_limits = frozenset(auth_limits)
+        self.metrics = metrics
 
     def admit(self, scope, now):
         if self.active >= self.max_active:
@@ -176,13 +178,17 @@ class Protection:
         finally:
             if admitted:
                 self.active -= 1
+            route = path if path in self.log_paths else "unmatched"
+            latency = (self.clock() - started) * 1000
+            if self.metrics and path != "/internal/metrics":
+                self.metrics.observe(route, status, latency)
             log.info(
                 json.dumps(
                     {
                         "request_id": request_id,
-                        "route": path if path in self.log_paths else "unmatched",
+                        "route": route,
                         "status": status,
-                        "latency_ms": round((self.clock() - started) * 1000, 2),
+                        "latency_ms": round(latency, 2),
                     }
                 )
             )

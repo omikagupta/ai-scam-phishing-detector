@@ -12,6 +12,9 @@ dependencies = [
 [dependency-groups]
 dev = ["httpx", "pytest", "ruff", "pip-audit", "pyyaml"]
 ml = ["scikit-learn"]
+ops = [
+    "cryptography>=51.0.1",
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

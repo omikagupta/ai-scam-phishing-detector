@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 from detector.account_store import AccountStore
 from detector.accounts import AUTH_LIMIT_ROUTES, GET_ROUTES, POST_ROUTES, Accounts, audit
 from detector.feedback import FeedbackRegistry
+from detector.metrics import Metrics
 from detector.protection import Protection, log
 from detector.rules import VERSION, risk_band, text_signals, url_signals
 
@@ -74,6 +75,9 @@ def create_app(
 ):
     store = AccountStore.from_environment()
     accounts = Accounts(store, os.getenv("ACCOUNT_ORIGIN", "http://127.0.0.1:8080"), clock)
+    if store and store.private and not accounts.origin.startswith("https://"):
+        raise ValueError("Private accounts require an HTTPS origin.")
+    metrics = Metrics()
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -101,6 +105,7 @@ def create_app(
         account_posts=POST_ROUTES,
         account_gets=GET_ROUTES,
         auth_limits=AUTH_LIMIT_ROUTES,
+        metrics=metrics,
     )
     app.include_router(accounts.router())
 
@@ -126,9 +131,20 @@ def create_app(
     @app.get("/health/ready")
     async def ready():
         if store:
-            async with store.connect() as connection:
-                await connection.execute("SELECT 1")
+            try:
+                async with store.connect() as connection:
+                    await connection.execute("SELECT 1")
+            except HTTPException:
+                metrics.database_ready = False
+                raise
+            metrics.database_ready = True
         return {"status": "ready", "version": VERSION}
+
+    @app.get("/internal/metrics", include_in_schema=False)
+    async def internal_metrics(request: Request):
+        if not request.client or request.client.host not in {"127.0.0.1", "::1"}:
+            raise HTTPException(404, "Not found.")
+        return metrics.snapshot()
 
     @app.get("/api/v1/model/info")
     async def model_info():
