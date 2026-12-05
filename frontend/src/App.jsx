@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { analyze, ApiError, report } from './api.js'
+import AccountPanel from './AccountPanel.jsx'
 import './App.css'
 
 const modes = {
@@ -114,6 +115,14 @@ function App() {
   const [pending, setPending] = useState(false)
   const [keepHistory, setKeepHistory] = useState(false)
   const [history, setHistory] = useState([])
+  const [accountOpened, setAccountOpened] = useState(false)
+  const [session, setSession] = useState(null)
+  const [saveNext, setSaveNext] = useState(false)
+  const [historyRevision, setHistoryRevision] = useState(0)
+  const changeSession = useCallback(next => {
+    setSaveNext(false)
+    setSession(next)
+  }, [])
   const formRef = useRef(null)
   const draftRef = useRef(null)
   const headingRef = useRef(null)
@@ -129,12 +138,14 @@ function App() {
   function changeMode(next) {
     if (next === mode) return
     setMode(next)
+    setSaveNext(false)
     setResult(null)
     setError('')
   }
 
   function changeDraft(value) {
     setDrafts(previous => ({ ...previous, [mode]: value }))
+    setSaveNext(false)
     setResult(null)
     setError('')
   }
@@ -156,7 +167,12 @@ function App() {
     setError('')
     setResult(null)
     try {
-      const assessment = await analyze(mode, value)
+      const saveCsrf = saveNext && session?.account ? session.csrf : undefined
+      const assessment = await analyze(mode, value, saveCsrf)
+      if (saveCsrf) {
+        setSaveNext(false)
+        setHistoryRevision(previous => previous + 1)
+      }
       setResult(assessment)
       if (keepHistory) {
         setHistory(previous => [{ id: assessment.analysis_id, mode, band: assessment.risk_band },
@@ -212,6 +228,11 @@ function App() {
               <span id="submission-count">{input.length.toLocaleString()} / {config.limit.toLocaleString()} characters</span>
             </div>
             {error && <p className="error" id="submission-error" role="alert">{error}</p>}
+            {session?.account && <label className="check save-consent">
+              <input type="checkbox" checked={saveNext} disabled={pending}
+                onChange={event => setSaveNext(event.target.checked)} />
+              Save this assessment’s type and risk band to my account
+            </label>}
             <button className="primary" type="submit" disabled={pending}>
               {pending ? 'Analyzing…' : error ? 'Retry analysis' : config.action}
               <span aria-hidden="true">→</span>
@@ -224,6 +245,13 @@ function App() {
         </div>
         <Assessment result={result} mode={mode} pending={pending} headingRef={headingRef} />
       </div>
+      <details className="panel" onToggle={event => {
+        if (event.currentTarget.open) setAccountOpened(true)
+      }}>
+        <summary>Account and saved history</summary>
+        {accountOpened && <AccountPanel session={session} setSession={changeSession}
+          revision={historyRevision} refresh={() => setHistoryRevision(value => value + 1)} />}
+      </details>
       <section className="panel privacy" id="privacy">
         <div>
           <h2>Privacy &amp; limitations</h2>

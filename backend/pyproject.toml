@@ -2,7 +2,12 @@
 name = "scam-detector"
 version = "0.1.0"
 requires-python = ">=3.12,<3.13"
-dependencies = ["fastapi", "uvicorn", "idna"]
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "idna",
+    "psycopg[binary]>=3.3.9",
+]
 
 [dependency-groups]
 dev = ["httpx", "pytest", "ruff", "pip-audit", "pyyaml"]

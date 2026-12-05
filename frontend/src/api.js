@@ -12,13 +12,14 @@ export class ApiError extends Error {
   }
 }
 
-/** @param {string} path @param {Record<string, string|boolean>} payload */
-async function post(path, payload) {
+/** @param {string} path @param {Record<string, string|boolean>} payload @param {string} [saveCsrf] */
+async function post(path, payload, saveCsrf) {
   let response
   try {
     response = await fetch('/api/v1/' + path, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json',
+        ...(saveCsrf ? { 'X-Save-Assessment': '1', 'X-CSRF-Token': saveCsrf } : {}) },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(6500),
       redirect: 'error',
@@ -31,6 +32,8 @@ async function post(path, payload) {
   }
   if (!response.ok) {
     const messages = new Map([
+      [401, 'Your account session has ended. Sign in again or analyze without saving.'],
+      [403, 'Saving was denied. Reopen your account session or analyze without saving.'],
       [413, 'This item exceeds the request size limit.'],
       [422, 'Check the input and try again. For a link, enter an HTTP or HTTPS URL or domain.'],
       [429, 'Too many requests. Wait a minute and try again.'],
@@ -42,9 +45,9 @@ async function post(path, payload) {
   return response
 }
 
-/** @param {'text'|'url'} mode @param {string} value @returns {Promise<Assessment>} */
-export async function analyze(mode, value) {
-  const response = await post('analyze/' + mode, { [mode]: value })
+/** @param {'text'|'url'} mode @param {string} value @param {string} [saveCsrf] @returns {Promise<Assessment>} */
+export async function analyze(mode, value, saveCsrf) {
+  const response = await post('analyze/' + mode, { [mode]: value }, saveCsrf)
   const result = await response.json().catch(() => null)
   if (!result || typeof result.analysis_id !== 'string' ||
       !['low', 'review', 'high'].includes(result.risk_band) ||

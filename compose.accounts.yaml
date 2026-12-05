@@ -1,0 +1,60 @@
+# Opt-in account storage. The base stack remains available without a database.
+services:
+  api:
+    environment:
+      DATABASE_URL: postgresql://signal@db:5432/signal
+      DATABASE_PASSWORD_FILE: /run/secrets/db_password
+      ACCOUNT_ORIGIN: "${ACCOUNT_ORIGIN:-http://127.0.0.1:8080}"
+    secrets: [db_password]
+    networks: [detector, storage]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
+    user: "999:999"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    init: true
+    cpus: 1.0
+    mem_limit: 256m
+    pids_limit: 64
+    shm_size: 64m
+    environment:
+      POSTGRES_DB: signal
+      POSTGRES_USER: signal
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    command: ["postgres", "-c", "max_connections=32", "-c", "shared_buffers=32MB", "-c", "log_statement=none", "-c", "log_parameter_max_length_on_error=0", "-c", "log_min_error_statement=panic", "-c", "log_error_verbosity=terse"]
+    volumes: [account_data:/var/lib/postgresql/data]
+    tmpfs:
+      - /tmp:size=16m,mode=1777,noexec,nosuid,nodev
+      - /var/run/postgresql:size=1m,uid=999,gid=999,mode=0770,nosuid,nodev
+    secrets: [db_password]
+    networks: [storage]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "signal", "-d", "signal"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
+
+networks:
+  storage:
+    internal: true
+    ipam:
+      config:
+        - subnet: "${STORAGE_SUBNET:-10.231.196.32/28}"
+
+volumes:
+  account_data: {}
+
+secrets:
+  db_password:
+    file: "${DB_PASSWORD_FILE:-./data/db-password}"

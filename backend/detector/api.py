@@ -1,15 +1,18 @@
 import json
 import os
+from contextlib import asynccontextmanager
 from time import monotonic
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
+from detector.account_store import AccountStore
+from detector.accounts import AUTH_LIMIT_ROUTES, GET_ROUTES, POST_ROUTES, Accounts, audit
 from detector.feedback import FeedbackRegistry
 from detector.protection import Protection, log
 from detector.rules import VERSION, risk_band, text_signals, url_signals
@@ -69,19 +72,44 @@ def assess(findings):
 def create_app(
     *, request_timeout=4, max_active=16, clock=monotonic, feedback_capacity=4096, feedback_ttl=900
 ):
+    store = AccountStore.from_environment()
+    accounts = Accounts(store, os.getenv("ACCOUNT_ORIGIN", "http://127.0.0.1:8080"), clock)
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        if not store:
+            yield
+        else:
+            async with store.lifecycle(audit):
+                yield
+
     app = FastAPI(
         title="Scam and Phishing Detector",
         version="0.2.0",
         docs_url=None,
         redoc_url=None,
         redirect_slashes=False,
+        lifespan=lifespan,
     )
     registry = FeedbackRegistry(feedback_capacity, feedback_ttl, clock)
     feedback_counts = dict.fromkeys(("risk_too_high", "risk_too_low", "unclear"), 0)
-    app.add_middleware(Protection, timeout=request_timeout, max_active=max_active, clock=clock)
+    app.add_middleware(
+        Protection,
+        timeout=request_timeout,
+        max_active=max_active,
+        clock=clock,
+        account_posts=POST_ROUTES,
+        account_gets=GET_ROUTES,
+        auth_limits=AUTH_LIMIT_ROUTES,
+    )
+    app.include_router(accounts.router())
 
-    def issue(findings):
+    async def issue(findings, request, kind):
         result = assess(findings)
+        if request.headers.get("x-save-assessment") == "1":
+            if not store:
+                raise HTTPException(503, "Saved history is unavailable.")
+            await accounts.save(request, result, kind)
         registry.register(result.analysis_id)
         return result
 
@@ -97,6 +125,9 @@ def create_app(
 
     @app.get("/health/ready")
     async def ready():
+        if store:
+            async with store.connect() as connection:
+                await connection.execute("SELECT 1")
         return {"status": "ready", "version": VERSION}
 
     @app.get("/api/v1/model/info")
@@ -110,15 +141,16 @@ def create_app(
         }
 
     @app.post("/api/v1/analyze/text", response_model=Assessment)
-    async def analyze_text(message: Message):
-        return issue(text_signals(message.text))
+    async def analyze_text(message: Message, request: Request):
+        return await issue(text_signals(message.text), request, "text")
 
     @app.post("/api/v1/analyze/url", response_model=Assessment)
-    async def analyze_url(url: URL):
+    async def analyze_url(url: URL, request: Request):
         try:
-            return issue(url_signals(url.url))
+            findings = url_signals(url.url)
         except ValueError:
             raise HTTPException(422, "Enter a valid HTTP or HTTPS URL or domain.") from None
+        return await issue(findings, request, "url")
 
     @app.post("/api/v1/feedback", status_code=204)
     async def submit_feedback(feedback: Feedback):

@@ -12,6 +12,8 @@ ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 RUN groupadd --gid 10001 detector && useradd --uid 10001 --gid detector detector
 COPY --from=build /app/.venv /app/.venv
 COPY detector/api.py detector/feedback.py detector/protection.py detector/rules.py detector/
+COPY detector/accounts.py detector/account_store.py detector/
+COPY detector/migrations/ detector/migrations/
 USER 10001:10001
 EXPOSE 8000
 CMD ["uvicorn", "detector.api:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", "--proxy-headers", "--limit-concurrency", "64", "--timeout-keep-alive", "5", "--timeout-graceful-shutdown", "8"]

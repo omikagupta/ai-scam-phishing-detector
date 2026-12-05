@@ -70,24 +70,41 @@ async def bounded_body(headers, receive):
 
 
 class Protection:
-    def __init__(self, app, *, timeout=4, max_active=16, clock=monotonic):
+    def __init__(
+        self,
+        app,
+        *,
+        timeout=4,
+        max_active=16,
+        clock=monotonic,
+        account_posts=(),
+        account_gets=(),
+        auth_limits=(),
+    ):
         self.app = app
         self.timeout = timeout
         self.max_active = max_active
         self.clock = clock
         self.active = 0
         self.window = OrderedDict()
+        self.auth_window = OrderedDict()
+        self.post_paths = POST_PATHS.union(account_posts)
+        self.get_paths = frozenset(account_gets)
+        self.log_paths = LOG_PATHS.union(account_posts, account_gets)
+        self.auth_limits = frozenset(auth_limits)
 
     def admit(self, scope, now):
         if self.active >= self.max_active:
             raise Rejected(503, "Service busy. Try again shortly.", {"Retry-After": "1"})
-        while self.window and next(iter(self.window.values()))[0] <= now - 60:
-            self.window.popitem(last=False)
+        auth = scope["path"] in self.auth_limits
+        window = self.auth_window if auth else self.window
+        while window and next(iter(window.values()))[0] <= now - 60:
+            window.popitem(last=False)
         peer = (scope.get("client") or ("unknown",))[0]
-        since, count = self.window.get(peer, (now, 0))
-        if count >= 30 or (peer not in self.window and len(self.window) >= 4096):
+        since, count = window.get(peer, (now, 0))
+        if count >= (8 if auth else 30) or (peer not in window and len(window) >= 4096):
             raise Rejected(429, "Too many requests. Try again shortly.", {"Retry-After": "60"})
-        self.window[peer] = (since, count + 1)
+        window[peer] = (since, count + 1)
         self.active += 1
 
     async def __call__(self, scope, receive, send):
@@ -97,7 +114,8 @@ class Protection:
         started = self.clock()
         request_id = str(uuid4())
         path = scope["path"]
-        limited = path in POST_PATHS and scope["method"] == "POST"
+        bounded_post = path in self.post_paths and scope["method"] == "POST"
+        limited = bounded_post or (path in self.get_paths and scope["method"] == "GET")
         admitted = False
         status = 500
         response_started = False
@@ -126,7 +144,7 @@ class Protection:
                 admitted = True
             async with asyncio.timeout(self.timeout):
                 downstream_receive = receive
-                if limited:
+                if bounded_post:
                     body = await bounded_body(Headers(scope=scope), receive)
                     delivered = False
 
@@ -162,7 +180,7 @@ class Protection:
                 json.dumps(
                     {
                         "request_id": request_id,
-                        "route": path if path in LOG_PATHS else "unmatched",
+                        "route": path if path in self.log_paths else "unmatched",
                         "status": status,
                         "latency_ms": round((self.clock() - started) * 1000, 2),
                     }
