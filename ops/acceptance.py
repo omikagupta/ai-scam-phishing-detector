@@ -14,11 +14,30 @@ CHECKS = (
 )
 
 
-def failures(report, now):
+PRODUCTION_CHECKS = (
+    "account_auth_isolation_and_deletion",
+    "abuse_resistance_and_offline_analysis",
+    "database_interruption_and_service_recovery",
+    "public_ingress_isolation",
+    "dependency_and_container_security",
+    "mobile_and_accessibility",
+    "representative_load",
+)
+
+LOAD_LIMITS = {
+    "load_duration_seconds": (900, None),
+    "load_concurrency": (20, None),
+    "load_p95_ms": (0, 500),
+    "load_p99_ms": (0, 1000),
+    "load_unexpected_error_basis_points": (0, 100),
+}
+
+
+def failures(report, now, *, production=False):
     issues = []
     if not isinstance(report, dict) or not report.get("target"):
         return ["target"]
-    for name in CHECKS:
+    for name in CHECKS + (PRODUCTION_CHECKS if production else ()):
         item = report.get(name)
         if not isinstance(item, dict):
             issues.append(name)
@@ -44,16 +63,30 @@ def failures(report, now):
         or type(report.get("acknowledged_erasures_lost")) is not int
     ):
         issues.append("acknowledged_erasures_lost")
+    if production:
+        for field, (minimum, maximum) in LOAD_LIMITS.items():
+            value = report.get(field)
+            if (
+                type(value) is not int
+                or value < minimum
+                or (maximum is not None and value > maximum)
+            ):
+                issues.append(field)
     return issues
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path)
+    parser.add_argument("--production", action="store_true")
     args = parser.parse_args()
     try:
         with args.report.open(encoding="utf-8") as stream:
-            issues = failures(json.loads(stream.read(65536)), datetime.now(UTC))
+            issues = failures(
+                json.loads(stream.read(65536)),
+                datetime.now(UTC),
+                production=args.production,
+            )
     except (OSError, ValueError):
         parser.exit(1, "Could not read the acceptance report.\n")
     if issues:
