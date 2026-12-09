@@ -2,9 +2,18 @@
 
 Signal Check helps people inspect an unexpected message or URL before responding. It identifies visible warning signs such as time pressure, credential requests and misleading URL structure. Each assessment explains the matched signals and offers a practical next step. Submitted links stay inert and are never fetched. A low-risk result leaves the sender and destination unverified.
 
-![Signal Check desktop assessment for a synthetic message](docs/images/product-after-result.png)
+![Signal Check product website on desktop](docs/images/website-home.png)
 
-[Mobile saved history](docs/images/product-after-mobile.png) · [80-second walkthrough](docs/DEMO.md) · [Portfolio and interview notes](docs/PORTFOLIO.md)
+[Mobile threat library](docs/images/website-threats-mobile.png) · [80-second walkthrough](docs/DEMO.md) · [Portfolio and interview notes](docs/PORTFOLIO.md)
+
+## Website routes
+
+- `/` introduces the screening workflow. `/scan` runs the scanner and exports derived assessment summaries.
+- `/threats` filters synthetic examples and opens them in the scanner. `/safety` links to official reporting resources.
+- `/history` keeps up to 20 opt-in assessment records in memory for the current tab.
+- `/how-it-works`, `/about` and `/privacy` document the pipeline, on-demand readiness check and data boundaries.
+
+The private account panel is on `/scan` in the full application. The Vercel anonymous profile continues to use `VITE_SIGNAL_API_ORIGIN` and hides accounts and feedback. The frontend route rewrites apply only to product pages. The API routing and firewall configuration are unchanged. See the [Vercel runbook](docs/VERCEL_DEMO.md) and [Render profile](docs/RENDER_DEMO.md). No live settings were changed.
 
 ## What it does
 
