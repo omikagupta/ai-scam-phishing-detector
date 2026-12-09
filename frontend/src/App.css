@@ -13,18 +13,20 @@
 .mark i { width: 2px; height: 8px; background: currentColor; border-radius: 1px; }
 .mark i:nth-child(2) { height: 15px; }
 .mark i:nth-child(3) { height: 11px; }
-.intro { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .6fr);
-  column-gap: 2.4rem; align-items: end; margin: 1.5rem 0 1.35rem; padding: clamp(1.6rem, 4vw, 3rem);
-  border-radius: 18px; background: var(--hero); color: var(--hero-ink); }
-.eyebrow { grid-column: 1 / -1; margin-bottom: .85rem; color: var(--hero-accent);
+.top-nav { display: flex; align-items: center; justify-content: flex-end; gap: .9rem; }
+.intro { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .65fr);
+  column-gap: 2rem; align-items: center; margin: 1.3rem 0; padding: clamp(1rem, 3vw, 2rem);
+  border: 1px solid var(--line); border-left: 4px solid var(--accent);
+  border-radius: 12px; background: var(--panel); color: var(--ink); }
+.eyebrow { grid-column: 1 / -1; margin-bottom: .85rem; color: var(--accent);
   font: 700 .76rem/1.5 var(--mono); text-transform: uppercase; letter-spacing: .11em; }
-h1 { grid-row: span 2; font-size: clamp(2.6rem, 6.5vw, 5.35rem); font-weight: 760;
+h1 { grid-row: span 2; font-size: clamp(2rem, 4.3vw, 4rem); font-weight: 760;
   line-height: .99; letter-spacing: -.065em; }
 h1 span { color: var(--hero-accent); }
-.intro-copy { align-self: end; color: var(--hero-ink); font-size: clamp(1rem, 2vw, 1.2rem); }
+.intro-copy { align-self: end; color: var(--ink); font-size: clamp(1rem, 2vw, 1.2rem); }
 .boundary { align-self: end; display: flex; align-items: baseline; gap: .55rem;
-  margin-top: .8rem; color: var(--hero-muted); font-size: .87rem; }
-.boundary span { width: .45rem; height: .45rem; flex: 0 0 .45rem; border-radius: 50%; background: var(--hero-accent); }
+  margin-top: .8rem; color: var(--muted); font-size: .87rem; }
+.boundary span { width: .45rem; height: .45rem; flex: 0 0 .45rem; border-radius: 50%; background: var(--accent); }
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .96fr); align-items: start; gap: 1.2rem; }
 .panel { min-width: 0; border: 1px solid var(--line); border-radius: 16px; background: var(--panel);
   padding: clamp(1.15rem, 3vw, 1.7rem); }
@@ -59,14 +61,8 @@ textarea::placeholder { color: var(--muted); opacity: 1; }
 .input-panel > .note { margin-top: .8rem; }
 .error { padding: .6rem .75rem; margin: .6rem 0; border-radius: 6px; color: var(--high); background: var(--high-bg); }
 .empty { display: grid; justify-items: center; align-content: center; padding: 2rem 1.25rem;
-  min-height: 335px; text-align: center; border-radius: 12px; background: var(--field); }
+  min-height: 170px; text-align: center; border-radius: 12px; background: var(--field); }
 .empty p { max-width: 32ch; color: var(--muted); margin-top: .45rem; }
-.scan-art { width: 106px; height: 106px; position: relative; border-radius: 50%; margin-bottom: 1.3rem;
-  background: radial-gradient(circle, var(--panel), var(--soft)); }
-.scan-art i { position: absolute; inset: 13%; border-radius: 50%; border: 1px solid var(--control); }
-.scan-art i:nth-child(2) { inset: 26%; }
-.scan-art i:nth-child(3) { inset: 39%; }
-.scan-art b { position: absolute; width: 8px; height: 8px; top: 31%; right: 23%; border-radius: 50%; background: var(--accent); }
 .verdict { border-radius: 9px; padding: .9rem 1rem; color: var(--low); background: var(--low-bg); }
 .verdict.high { color: var(--high); background: var(--high-bg); }
 .verdict.review { color: var(--review); background: var(--review-bg); }
@@ -100,7 +96,6 @@ summary { min-height: 44px; padding: .65rem 0; color: var(--accent); font-weight
   .intro, .workspace, .privacy { grid-template-columns: 1fr; }
   .intro { gap: .65rem; }
   .eyebrow, .boundary { margin: 0; }
-  .hero-break { display: none; }
   .intro-copy { margin-top: .25rem; }
   .empty { min-height: 245px; }
   .history { border-left: 0; border-top: 1px solid var(--line); padding: .95rem 0 0; }
@@ -111,4 +106,11 @@ summary { min-height: 44px; padding: .65rem 0; color: var(--accent); font-weight
   .brand { gap: .4rem; font-size: 1rem; }
   .nav-link { font-size: .76rem; }
   .intro { margin-top: .85rem; }
+}
+
+.account-disclosure { margin-top: 1.2rem; scroll-margin-top: 1rem; }
+@media (max-width: 420px) {
+  .top { gap: .5rem; }
+  .top-nav { gap: .65rem; }
+  .nav-link { font-size: .8rem; }
 }

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { ApiError } from './api.js'
 import './accounts.css'
 
 const EMPTY = { q: '', kind: '', band: '' }
@@ -13,34 +14,37 @@ async function accountRequest(path, payload, csrf, signal) {
     ...(payload === undefined ? {} : { method: 'POST', body: JSON.stringify(payload),
       headers: { 'Content-Type': 'application/json', ...(csrf ? { 'X-CSRF-Token': csrf } : {}) } }),
   })
-  if (!response.ok) throw new Error(errors[response.status] ?? 'The request failed.')
+  if (!response.ok) throw new ApiError(response.status, errors[response.status] ?? 'The request failed.')
   return response.status === 204 ? undefined : response.json()
 }
 
-function History({ session, revision, refresh }) {
+function History({ session, revision, refresh, expire }) {
   const [criteria, setCriteria] = useState(EMPTY)
   const [query, setQuery] = useState(EMPTY)
   const [results, setResults] = useState([])
   const [message, setMessage] = useState('')
   const [loading, setLoading] = useState(true)
   const [mutating, setMutating] = useState(false)
+  const [confirmation, setConfirmation] = useState(null)
   useEffect(() => {
     let active = true
-    const signal = AbortSignal.timeout(6500)
+    const controller = new AbortController()
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(6500)])
     const params = new URLSearchParams(Object.entries(query).filter(([, value]) => value))
     accountRequest('history?' + params, undefined, undefined, signal).then(rows => {
       if (active) {
         setResults(rows)
         setMessage('')
       }
-    }).catch(() => {
-      if (active) {
+    }).catch(error => {
+      if (active && error.status === 401) expire()
+      else if (active) {
         setResults([])
         setMessage('Saved history is unavailable. Check your session and try again.')
       }
     }).finally(() => { if (active) setLoading(false) })
-    return () => { active = false }
-  }, [session, query, revision])
+    return () => { active = false; controller.abort() }
+  }, [session, query, revision, expire])
 
   async function remove(path, payload) {
     if (mutating) return
@@ -48,9 +52,11 @@ function History({ session, revision, refresh }) {
     try {
       await accountRequest(path, payload, session.csrf)
       setResults(previous => payload.id ? previous.filter(row => row.id !== payload.id) : [])
+      setConfirmation(null)
       refresh()
     } catch (error) {
-      setMessage(error.message)
+      if (error.status === 401) expire()
+      else setMessage(error.message)
     } finally {
       setMutating(false)
     }
@@ -70,21 +76,25 @@ function History({ session, revision, refresh }) {
         <option value="">All types</option><option value="text">Message</option><option value="url">URL</option>
       </select></label>
       <label>Risk band <select value={criteria.band} onChange={event => setCriteria({ ...criteria, band: event.target.value })}>
-        <option value="">All bands</option><option>low</option><option>review</option><option>high</option>
+        <option value="">All bands</option><option value="low">Low</option><option value="review">Review</option><option value="high">High</option>
       </select></label>
       <button type="submit" className="button">Search history</button>
     </form>
-    <p role="status">{message || (loading ? 'Loading saved history…' : `${results.length} matching assessments`)}</p>
+    <p role="status">{message || (loading ? 'Loading saved history…' : results.length ? `${results.length} matching assessments` : 'No saved assessments match these filters.')}</p>
     {results.length > 0 && <ul>{results.map(row => <li key={row.id}>
       <span>{row.kind === 'text' ? 'Message' : 'URL'} · {row.band} · {row.version} · <time dateTime={row.created_at}>
         {new Date(row.created_at).toLocaleString()}</time></span>
-      <button type="button" className="button" disabled={mutating} onClick={() => remove('history/delete', { id: row.id })}>
-        Delete assessment
-      </button>
+      {confirmation === row.id ? <div className="account-actions">
+        <button type="button" className="button" autoFocus disabled={mutating} onClick={() => setConfirmation(null)}>Cancel</button>
+        <button type="button" className="button danger" disabled={mutating}
+          onClick={() => remove('history/delete', { id: row.id })}>Confirm deletion</button>
+      </div> : <button type="button" className="button" disabled={mutating}
+        onClick={() => setConfirmation(row.id)}>Delete assessment</button>}
     </li>)}</ul>}
     <details>
       <summary>Clear all saved history</summary>
-      <button type="button" className="button" disabled={mutating} onClick={() => remove('history/clear', {})}>
+      <p>This removes all entries, including those outside the current filters.</p>
+      <button type="button" className="button danger" disabled={mutating} onClick={() => remove('history/clear', {})}>
         Permanently clear history
       </button>
     </details>
@@ -96,6 +106,11 @@ export default function AccountPanel({ session, setSession, revision, refresh })
   const [action, setAction] = useState('login')
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
+  const expire = useCallback(() => {
+    setSession({ available: true, account: null })
+    setOpenHistory(false)
+    setStatus('Your session has ended. Sign in again to use saved history.')
+  }, [setSession])
   useEffect(() => {
     let mounted = true
     accountRequest('session').then(state => { if (mounted) setSession(state) })
@@ -122,10 +137,8 @@ export default function AccountPanel({ session, setSession, revision, refresh })
         setStatus(path === 'delete' ? 'Account and saved history deleted.' : 'Signed out.')
       }
     } catch (error) {
-      if (path === 'logout' && error.message === errors[401]) {
-        setSession({ available: true, account: null })
-        setOpenHistory(false)
-        setStatus('Your session has ended.')
+      if (path === 'logout' && error.status === 401) {
+        expire()
       } else {
         setStatus(error.message)
       }
@@ -135,7 +148,7 @@ export default function AccountPanel({ session, setSession, revision, refresh })
   }
 
   if (session?.available === false) return <p>Accounts are unavailable in this installation.</p>
-  return <section id="account" className="panel account-panel" aria-labelledby="account-heading">
+  return <section id="account" className="account-panel" aria-labelledby="account-heading">
     <h2 id="account-heading">Account and saved history</h2>
     {!session?.account ? <>
       <p>Sign in to save assessment metadata when you choose. Message and URL analysis also work anonymously.</p>
@@ -164,7 +177,7 @@ export default function AccountPanel({ session, setSession, revision, refresh })
           aria-expanded={openHistory}>{openHistory ? 'Hide history' : 'Show saved history'}</button>
         <button type="button" className="button" disabled={busy} onClick={() => submit('logout', {})}>Log out</button>
       </div>
-      {openHistory && <History session={session} revision={revision} refresh={refresh} />}
+      {openHistory && <History session={session} revision={revision} refresh={refresh} expire={expire} />}
       <details>
         <summary>Delete your account</summary>
         <p>This permanently deletes the account, all its sessions, and saved history.</p>
@@ -174,7 +187,7 @@ export default function AccountPanel({ session, setSession, revision, refresh })
           submit('delete', { password: new FormData(form).get('password') }, form)
         }}>
           <label>Confirm your password <input name="password" type="password" required maxLength={128} autoComplete="current-password" /></label>
-          <button type="submit" className="button" disabled={busy}>Permanently delete account</button>
+          <button type="submit" className="button danger" disabled={busy}>Permanently delete account</button>
         </form>
       </details>
     </>}

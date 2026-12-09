@@ -15,7 +15,7 @@ const modes = {
 }
 
 const bands = {
-  low: { title: 'Few visible signals', summary: 'Few patterns in the current rules matched. Verify unexpected requests independently.' },
+  low: { title: 'Few visible signals', summary: 'Few patterns in the current rules matched. This does not establish that the item is safe.' },
   review: { title: 'Review recommended', summary: 'One or more patterns deserve a closer look before you respond.' },
   high: { title: 'Strong warning signals', summary: 'The patterns in this input warrant extra caution. Pause before replying, opening a link, or sharing information.' },
 }
@@ -80,6 +80,12 @@ function Assessment({ result, mode, pending, headingRef }) {
         <h3><span className="band-dot" aria-hidden="true" />{band.title}</h3>
         <p>{band.summary}</p>
       </div>
+      <div className="advice">
+        <h3>What to do next</h3>
+        <p>{mode === 'url'
+          ? 'If the address is unexpected, open the organization’s known website separately. Use contact details you already trust.'
+          : 'Confirm the request through a channel you already trust. Keep payments, passwords, and one-time codes private.'}</p>
+      </div>
       <h3 className="section-title">What matched</h3>
       {result.indicators.length ? <ul className="signals">{result.indicators.map(item =>
         <li key={item.code}>
@@ -87,12 +93,6 @@ function Assessment({ result, mode, pending, headingRef }) {
           <p>{item.explanation}</p>
         </li>)}</ul> :
         <p className="muted">No configured signal matched this input.</p>}
-      <div className="advice">
-        <h3>What to do next</h3>
-        <p>{mode === 'url'
-          ? 'If the address is unexpected, open the organization’s known website separately. Use contact details you already trust.'
-          : 'Confirm the request through a channel you already trust. Keep payments, passwords, and one-time codes private.'}</p>
-      </div>
       <details className="method-details">
         <summary>How to interpret this result</summary>
         <p>Ruleset <code>{result.model_version}</code>. Risk bands describe matched patterns. They do not measure the probability of fraud.</p>
@@ -100,7 +100,6 @@ function Assessment({ result, mode, pending, headingRef }) {
       </details>
       <Feedback key={result.analysis_id} id={result.analysis_id} />
     </> : <div className="empty">
-      <div className="scan-art" aria-hidden="true"><i /><i /><i /><b /></div>
       <h3>{pending ? 'Checking visible signals…' : 'Start with a message or URL'}</h3>
       <p>{pending ? 'Your assessment will appear here.' : 'The assessment explains which warning signs matched and suggests a next step.'}</p>
     </div>}
@@ -116,6 +115,7 @@ function App() {
   const [keepHistory, setKeepHistory] = useState(false)
   const [history, setHistory] = useState([])
   const [accountOpened, setAccountOpened] = useState(false)
+  const [accountVisited, setAccountVisited] = useState(false)
   const [session, setSession] = useState(null)
   const [saveNext, setSaveNext] = useState(false)
   const [historyRevision, setHistoryRevision] = useState(0)
@@ -179,6 +179,10 @@ function App() {
           ...previous].slice(0, 20))
       }
     } catch (cause) {
+      if (cause instanceof ApiError && saveNext && [401, 403].includes(cause.status)) {
+        setSaveNext(false)
+        if (cause.status === 401) changeSession({ available: true, account: null })
+      }
       setError(cause instanceof ApiError ? cause.message : 'Analysis failed. Try again.')
     } finally {
       setPending(false)
@@ -190,13 +194,16 @@ function App() {
     <header className="masthead">
       <div className="shell top">
         <a className="brand" href="#"><span className="mark" aria-hidden="true"><i /><i /><i /></span> Signal Check</a>
-        <a className="nav-link" href="#privacy">Privacy &amp; limitations</a>
+        <nav className="top-nav" aria-label="Main">
+          <a className="nav-link" href="#account-section" onClick={() => setAccountOpened(true)}>Account</a>
+          <a className="nav-link" href="#privacy">Privacy &amp; limitations</a>
+        </nav>
       </div>
     </header>
     <main className="shell">
       <section className="intro">
         <p className="eyebrow">Message &amp; URL screening</p>
-        <h1>Check before<br className="hero-break" /> you trust<span>.</span></h1>
+        <h1>Check before you trust<span>.</span></h1>
         <p className="intro-copy">Spot warning signs in an unexpected message or link before you respond.</p>
         <p className="boundary"><span aria-hidden="true" /> Links stay inactive. A low risk band cannot establish safety.</p>
       </section>
@@ -211,7 +218,7 @@ function App() {
           <form ref={formRef} onSubmit={submit}>
             <label htmlFor="submission">{config.label}</label>
             <p className="hint" id="submission-hint">{config.hint}</p>
-            <textarea ref={draftRef} id="submission" rows={mode === 'text' ? 7 : 3} disabled={pending} required
+            <textarea ref={draftRef} id="submission" rows={mode === 'text' ? 5 : 3} disabled={pending} required
               className={mode === 'url' ? 'url-input' : undefined} dir={mode === 'url' ? 'ltr' : 'auto'}
               value={input} maxLength={config.limit} spellCheck={false} autoComplete="off"
               autoCapitalize="off" autoCorrect="off"
@@ -245,17 +252,18 @@ function App() {
         </div>
         <Assessment result={result} mode={mode} pending={pending} headingRef={headingRef} />
       </div>
-      <details className="panel" onToggle={event => {
-        if (event.currentTarget.open) setAccountOpened(true)
+      <details className="panel account-disclosure" id="account-section" open={accountOpened} onToggle={event => {
+        setAccountOpened(event.currentTarget.open)
+        if (event.currentTarget.open) setAccountVisited(true)
       }}>
         <summary>Account and saved history</summary>
-        {accountOpened && <AccountPanel session={session} setSession={changeSession}
+        {accountVisited && <AccountPanel session={session} setSession={changeSession}
           revision={historyRevision} refresh={() => setHistoryRevision(value => value + 1)} />}
       </details>
       <section className="panel privacy" id="privacy">
         <div>
           <h2>Privacy &amp; limitations</h2>
-          <p>Rules check visible patterns and mainly cover English phrases. They cannot verify senders or destinations. Anonymous feedback uses a random assessment ID eligible for up to 15 minutes. It sends the chosen reason without your draft.</p>
+          <p>Rules mainly cover English phrases. They can miss scams in unfamiliar languages, and legitimate messages can match a warning pattern. They cannot verify senders or destinations. Anonymous feedback uses a random assessment ID eligible for up to 15 minutes. It sends the chosen reason without your draft.</p>
         </div>
         <div className="history">
           <h3>Session history</h3>
