@@ -3,6 +3,8 @@ import { analyze, ApiError, report } from './api.js'
 import AccountPanel from './AccountPanel.jsx'
 import './App.css'
 
+const publicDemo = import.meta.env.VITE_PUBLIC_DEMO === '1'
+
 const modes = {
   text: { name: 'Message', action: 'Analyze message', label: 'Suspicious message', limit: 8000,
     hint: 'Paste the wording from an email, text, or chat. Remove passwords, codes, and personal details.',
@@ -195,7 +197,7 @@ function App() {
       <div className="shell top">
         <a className="brand" href="#"><span className="mark" aria-hidden="true"><i /><i /><i /></span> Signal Check</a>
         <nav className="top-nav" aria-label="Main">
-          <a className="nav-link" href="#account-section" onClick={() => setAccountOpened(true)}>Account</a>
+          {!publicDemo && <a className="nav-link" href="#account-section" onClick={() => setAccountOpened(true)}>Account</a>}
           <a className="nav-link" href="#privacy">Privacy &amp; limitations</a>
         </nav>
       </div>
@@ -252,14 +254,14 @@ function App() {
         </div>
         <Assessment result={result} mode={mode} pending={pending} headingRef={headingRef} />
       </div>
-      <details className="panel account-disclosure" id="account-section" open={accountOpened} onToggle={event => {
+      {publicDemo ? <p className="panel account-disclosure">This demo screens anonymously. <a href="https://github.com/omikagupta/ai-scam-phishing-detector#run-locally">Run the complete application locally</a> for accounts and saved history.</p> : <details className="panel account-disclosure" id="account-section" open={accountOpened} onToggle={event => {
         setAccountOpened(event.currentTarget.open)
         if (event.currentTarget.open) setAccountVisited(true)
       }}>
         <summary>Account and saved history</summary>
         {accountVisited && <AccountPanel session={session} setSession={changeSession}
           revision={historyRevision} refresh={() => setHistoryRevision(value => value + 1)} />}
-      </details>
+      </details>}
       <section className="panel privacy" id="privacy">
         <div>
           <h2>Privacy &amp; limitations</h2>
