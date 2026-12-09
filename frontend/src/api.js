@@ -78,3 +78,13 @@ export async function report(analysisId, reason) {
   const response = await post('feedback', { analysis_id: analysisId, reason, consent: true })
   if (response.status !== 204) throw new ApiError(0, 'Invalid feedback response.')
 }
+
+
+export async function checkService() {
+  if (hostedDemo && !/^https:\/\/[a-z0-9-]+\.vercel\.app$/.test(apiOrigin)) throw new Error('Invalid API origin')
+  const response = await fetch(apiOrigin + '/health/ready', {
+    credentials: hostedDemo ? 'omit' : 'same-origin', redirect: 'error', cache: 'no-store',
+    signal: AbortSignal.timeout(6500),
+  })
+  if (!response.ok || (await response.json()).status !== 'ready') throw new Error('Service not ready')
+}

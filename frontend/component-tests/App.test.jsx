@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, expect, test, vi } from 'vitest'
+import { beforeEach, afterEach, expect, test, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from '../src/App.jsx'
@@ -9,6 +9,8 @@ const assessment = {
   indicators: [{ code: '__proto__', explanation: '<img src="/example" id="payload">', weight: 3 }],
   limitations: ['Check the context.'],
 }
+
+beforeEach(() => window.history.replaceState(null, '', '/scan'))
 
 afterEach(() => {
   cleanup()
@@ -57,7 +59,7 @@ test('an expired saved assessment retries anonymously without resending consent'
   vi.stubGlobal('fetch', fetch)
   const user = userEvent.setup()
   render(<App />)
-  await user.click(screen.getByRole('link', { name: 'Account' }))
+  await user.click(screen.getByText('Account and saved history', { exact: true }))
   await screen.findByText('tester')
   await user.click(screen.getByRole('button', { name: 'Use example' }))
   await user.click(screen.getByRole('checkbox', { name: /Save this assessment/ }))

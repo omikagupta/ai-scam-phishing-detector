@@ -18,7 +18,11 @@ try {
   })
   const username = 'browser_' + randomBytes(8).toString('hex')
   const password = randomBytes(20).toString('hex')
-  await page.goto('http://127.0.0.1:8080/')
+  for (const [path, title] of [['/threats', 'Threat library'], ['/scan', 'Scanner']]) {
+    const response = await page.goto('http://127.0.0.1:8080' + path)
+    expect(response.status()).toBe(200)
+    await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
+  }
   await page.getByText('Account and saved history', { exact: true }).click()
   await page.getByRole('button', { name: 'Create account' }).click()
   await page.getByLabel('Username').fill(username)

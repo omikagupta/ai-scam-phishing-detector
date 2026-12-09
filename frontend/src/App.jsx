@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { analyze, ApiError, hostedDemo, report } from './api.js'
+import { Page } from './Pages.jsx'
 import AccountPanel from './AccountPanel.jsx'
 import './App.css'
 
@@ -28,6 +29,11 @@ const signalLabels = {
   international_domain: 'Internationalized domain', short_link: 'Shortened link',
   deep_domain: 'Nested domain labels', ip_address: 'Numeric host', url_userinfo: 'Misleading address structure',
   plain_http: 'Unencrypted address', unusual_port: 'Nonstandard port',
+}
+
+const recommendations = {
+  url: 'If the address is unexpected, open the organization’s known website separately. Use contact details you already trust.',
+  text: 'Confirm the request through a channel you already trust. Keep payments, passwords, and one-time codes private.',
 }
 
 function Feedback({ id }) {
@@ -84,9 +90,7 @@ function Assessment({ result, mode, pending, headingRef }) {
       </div>
       <div className="advice">
         <h3>What to do next</h3>
-        <p>{mode === 'url'
-          ? 'If the address is unexpected, open the organization’s known website separately. Use contact details you already trust.'
-          : 'Confirm the request through a channel you already trust. Keep payments, passwords, and one-time codes private.'}</p>
+        <p>{recommendations[mode]}</p>
       </div>
       <h3 className="section-title">What matched</h3>
       {result.indicators.length ? <ul className="signals">{result.indicators.map(item =>
@@ -100,6 +104,7 @@ function Assessment({ result, mode, pending, headingRef }) {
         <p>Ruleset <code>{result.model_version}</code>. Risk bands describe matched patterns. They do not measure the probability of fraud.</p>
         <ul>{result.limitations.map(item => <li key={item}>{item}</li>)}</ul>
       </details>
+      <ReportActions key={'report-' + result.analysis_id} result={result} mode={mode} />
       {!hostedDemo && <Feedback key={result.analysis_id} id={result.analysis_id} />}
     </> : <div className="empty">
       <h3>{pending ? 'Checking visible signals…' : 'Start with a message or URL'}</h3>
@@ -108,7 +113,112 @@ function Assessment({ result, mode, pending, headingRef }) {
   </section>
 }
 
+const navigation = { '/': 'Home', '/scan': 'Scanner', '/threats': 'Threat library', '/safety': 'Safety centre',
+  '/history': 'Session history', '/how-it-works': 'How it works', '/about': 'About' }
+
+function Link({ to, children, className, current }) {
+  return <a href={to} className={className} aria-current={current ? 'page' : undefined} onClick={event => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    navigate(to)
+  }}>{children}</a>
+}
+
+function navigate(path) {
+  if (window.location.pathname !== path) {
+    window.history.pushState(null, '', path)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  }
+}
+
+function SessionHistory({ enabled, entries, pending, toggle, clear }) {
+  const [type, setType] = useState('')
+  const [band, setBand] = useState('')
+  const rows = entries.filter(row => (!type || type === row.mode) && (!band || band === row.band))
+  return <>
+    <header className="page-heading"><h1>Session history</h1><p>Keep assessment metadata in this tab. Reloading or closing it clears the list.</p></header>
+    <section className="panel">
+      <label className="check"><input type="checkbox" checked={enabled} disabled={pending}
+        onChange={event => toggle(event.target.checked)} /> Keep result bands in this tab</label>
+      {enabled ? <>
+        <div className="filter-bar">
+          <label>Type <select value={type} onChange={event => setType(event.target.value)}><option value="">All types</option><option value="text">Message</option><option value="url">URL</option></select></label>
+          <label>Risk band <select value={band} onChange={event => setBand(event.target.value)}><option value="">All bands</option>
+            {Object.keys(bands).map(key => <option key={key} value={key}>{bands[key].title}</option>)}</select></label>
+        </div>
+        <button type="button" className="button" disabled={pending || !entries.length} onClick={clear}>Clear history</button>
+        {rows.length ? <ul className="signals">{rows.map(row => <li key={row.id}>
+          {modes[row.mode].name} · {bands[row.band].title} · <time dateTime={row.at}>{new Date(row.at).toLocaleString()}</time>
+        </li>)}</ul> : <p role="status">{entries.length ? 'No assessments match these filters.' : 'No assessments saved in this tab.'}</p>}
+      </> : <p role="status">Session history is off.</p>}
+    </section>
+  </>
+}
+
+function ReportActions({ result, mode }) {
+  const [status, setStatus] = useState('')
+  function summary() {
+    return ['Signal Check assessment', modes[mode].name, bands[result.risk_band].title,
+      bands[result.risk_band].summary, recommendations[mode], ...result.indicators.map(item => item.explanation),
+      `Ruleset: ${result.model_version}`, ...result.limitations].join('\n\n')
+  }
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(summary())
+      setStatus('Assessment copied.')
+    } catch {
+      setStatus('Clipboard unavailable. Use Download summary instead.')
+    }
+  }
+  function download() {
+    const address = URL.createObjectURL(new Blob([summary()], { type: 'text/plain' }))
+    const link = document.createElement('a')
+    link.href = address
+    link.download = 'signal-check-assessment.txt'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(address), 1000)
+  }
+  return <div className="report-actions">
+    <button className="button" type="button" onClick={copy}>Copy assessment</button>
+    <button className="button" type="button" onClick={download}>Download summary</button>
+    <p role="status">{status}</p>
+  </div>
+}
+
 function App() {
+  const [path, setPath] = useState(window.location.pathname.replace(/\/$/, '') || '/')
+  const [theme, setTheme] = useState(() => window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+  const mainRef = useRef(null)
+  useEffect(() => {
+    const update = () => {
+      setPath(window.location.pathname.replace(/\/$/, '') || '/')
+      window.scrollTo(0, 0)
+      mainRef.current?.focus()
+    }
+    window.addEventListener('popstate', update)
+    return () => window.removeEventListener('popstate', update)
+  }, [])
+  useEffect(() => {
+    document.title = `${navigation[path] ?? (path === '/privacy' ? 'Privacy' : 'Page not found')} · Signal Check`
+  }, [path])
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    return () => { delete document.documentElement.dataset.theme }
+  }, [theme])
+  function toggleTheme() {
+    setTheme(current => current === 'dark' ? 'light' : 'dark')
+  }
+  function tryExample(item) {
+    if (!pending) {
+      const type = item.kind === 'URL' ? 'url' : 'text'
+      setDrafts(previous => ({ ...previous, [type]: item.example }))
+      setMode(type)
+      setSaveNext(false)
+      setResult(null)
+      setError('')
+    }
+    navigate('/scan')
+  }
   const [mode, setMode] = useState('text')
   const [drafts, setDrafts] = useState({ text: '', url: '' })
   const [result, setResult] = useState(null)
@@ -177,7 +287,7 @@ function App() {
       }
       setResult(assessment)
       if (keepHistory) {
-        setHistory(previous => [{ id: assessment.analysis_id, mode, band: assessment.risk_band },
+        setHistory(previous => [{ id: assessment.analysis_id, mode, band: assessment.risk_band, at: new Date().toISOString() },
           ...previous].slice(0, 20))
       }
     } catch (cause) {
@@ -192,23 +302,16 @@ function App() {
   }
 
   return <>
-    <a className="skip" href="#workspace">Skip to analysis</a>
-    <header className="masthead">
-      <div className="shell top">
-        <a className="brand" href="#"><span className="mark" aria-hidden="true"><i /><i /><i /></span> Signal Check</a>
-        <nav className="top-nav" aria-label="Main">
-{!publicDemo && <a className="nav-link" href="#account-section" onClick={() => setAccountOpened(true)}>Account</a>}
-          <a className="nav-link" href="#privacy">Privacy &amp; limitations</a>
-        </nav>
-      </div>
-    </header>
-    <main className="shell">
-      <section className="intro">
-        <p className="eyebrow">Message &amp; URL screening</p>
-        <h1>Check before you trust<span>.</span></h1>
-        <p className="intro-copy">Spot warning signs in an unexpected message or link before you respond.</p>
-        <p className="boundary"><span aria-hidden="true" /> Links stay inactive. A low risk band cannot establish safety.</p>
-      </section>
+    <a className="skip" href={path === '/scan' ? '#workspace' : '#main'}>Skip to {path === '/scan' ? 'analysis' : 'content'}</a>
+    <header className="masthead"><div className="shell top">
+      <Link to="/" className="brand"><span className="mark" aria-hidden="true"><i /><i /><i /></span>Signal Check</Link>
+      <nav className="top-nav" aria-label="Main">{Object.entries(navigation).map(([route, label]) =>
+        <Link key={route} className="nav-link" to={route} current={route === path}>{label}</Link>)}</nav>
+      <button className="button theme-control" type="button" onClick={toggleTheme}>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</button>
+    </div></header>
+    <main className={path === '/scan' ? 'shell product-main scanner-page' : 'shell product-main'} id="main" tabIndex={-1} ref={mainRef}>
+      {path === '/scan' ? <>
+      <header className="page-heading"><h1>Scanner</h1><p>Inspect a message or link. A low risk band cannot establish safety.</p></header>
       <div className="workspace" id="workspace" tabIndex={-1}>
         <section className="panel input-panel">
           <div className="panel-head"><h2>Analyze an item</h2></div>
@@ -254,7 +357,7 @@ function App() {
         </div>
         <Assessment result={result} mode={mode} pending={pending} headingRef={headingRef} />
       </div>
-      {hostedDemo ? <p className="panel account-disclosure">This demo screens anonymously. <a href="https://github.com/omikagupta/ai-scam-phishing-detector#run-locally">Run Signal Check locally</a> for accounts, saved history and feedback.</p> : <details className="panel account-disclosure" id="account-section" open={accountOpened} onToggle={event => {
+      {publicDemo ? <p className="panel account-disclosure">This demo screens anonymously. <a href="https://github.com/omikagupta/ai-scam-phishing-detector#run-locally">Run Signal Check locally</a> for accounts, saved history and feedback.</p> : <details className="panel account-disclosure" id="account-section" open={accountOpened} onToggle={event => {
         setAccountOpened(event.currentTarget.open)
         if (event.currentTarget.open) setAccountVisited(true)
       }}>
@@ -262,29 +365,11 @@ function App() {
         {accountVisited && <AccountPanel session={session} setSession={changeSession}
           revision={historyRevision} refresh={() => setHistoryRevision(value => value + 1)} />}
       </details>}
-      <section className="panel privacy" id="privacy">
-        <div>
-          <h2>Privacy &amp; limitations</h2>
-          <p>Rules mainly cover English phrases. They can miss scams in unfamiliar languages, and legitimate messages can match a warning pattern. They cannot verify senders or destinations.{!hostedDemo && ' Anonymous feedback uses a random assessment ID eligible for up to 15 minutes. It sends the chosen reason without your draft.'}</p>
-        </div>
-        <div className="history">
-          <h3>Session history</h3>
-          <label className="check"><input type="checkbox" checked={keepHistory} disabled={pending}
-            onChange={event => {
-              setKeepHistory(event.target.checked)
-              if (!event.target.checked) setHistory([])
-            }} /> Keep result bands in this tab</label>
-          <p className="note">History stores the type and risk band until you reload or close this tab.</p>
-          {keepHistory && <>
-            <button type="button" className="button secondary" disabled={pending || !history.length}
-              onClick={() => setHistory([])}>Clear history</button>
-            {history.length ? <ul>{history.map(item =>
-              <li key={item.id}>{modes[item.mode].name} · {bands[item.band].title}</li>)}</ul> :
-              <p role="status">No assessments saved in this tab.</p>}
-          </>}
-        </div>
-      </section>
+      </> : path === '/history' ? <SessionHistory enabled={keepHistory} entries={history} pending={pending}
+        toggle={value => { setKeepHistory(value); if (!value) setHistory([]) }}
+        clear={() => setHistory([])} /> : <Page key={path} path={path} Link={Link} tryExample={tryExample} pending={pending} />}
     </main>
+    <footer className="site-footer shell"><span>Signal Check</span><Link to="/privacy">Privacy &amp; limitations</Link><a href="https://github.com/omikagupta/ai-scam-phishing-detector">GitHub</a></footer>
   </>
 }
 
