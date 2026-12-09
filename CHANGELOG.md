@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Restore keyboard focus to the history row after cancellation and to the history heading after a successful deletion.
+- Refresh setup instructions and add portfolio evidence, interview notes and a local-only release checklist.
+
 - Refined the screening workflow with keyboard navigation, per-mode drafts, clear-draft controls, categorized findings, and separate interpretation and follow-up guidance.
 - Added failure-only Nginx diagnostics with fixed route labels and a Compose regression that checks for raw input leakage.
 - Updated the demo, refreshed screenshots from the running app, and added dark-mode mobile accessibility and focus coverage.

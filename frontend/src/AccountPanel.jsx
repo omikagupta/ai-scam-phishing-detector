@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ApiError } from './api.js'
 import './accounts.css'
 
@@ -26,6 +26,18 @@ function History({ session, revision, refresh, expire }) {
   const [loading, setLoading] = useState(true)
   const [mutating, setMutating] = useState(false)
   const [confirmation, setConfirmation] = useState(null)
+  const headingRef = useRef(null)
+  const returnButton = useRef(null)
+  const focusAfterConfirmation = useRef(null)
+
+  useLayoutEffect(() => {
+    const target = focusAfterConfirmation.current
+    if (!target) return
+    focusAfterConfirmation.current = null
+    if (document.activeElement === document.body) {
+      (target !== 'heading' ? returnButton.current ?? headingRef.current : headingRef.current)?.focus()
+    }
+  }, [confirmation, results])
   useEffect(() => {
     let active = true
     const controller = new AbortController()
@@ -51,6 +63,7 @@ function History({ session, revision, refresh, expire }) {
     setMutating(true)
     try {
       await accountRequest(path, payload, session.csrf)
+      if (payload.id) focusAfterConfirmation.current = 'heading'
       setResults(previous => payload.id ? previous.filter(row => row.id !== payload.id) : [])
       setConfirmation(null)
       refresh()
@@ -63,7 +76,7 @@ function History({ session, revision, refresh, expire }) {
   }
 
   return <section className="account-history" aria-label="Saved history">
-    <h3>Saved history</h3>
+    <h3 ref={headingRef} tabIndex={-1}>Saved history</h3>
     <p>Search saved metadata by type, risk band, or ruleset. Records expire after 30 days.</p>
     <form className="account-fields" onSubmit={event => {
       event.preventDefault()
@@ -85,11 +98,19 @@ function History({ session, revision, refresh, expire }) {
       <span>{row.kind === 'text' ? 'Message' : 'URL'} · {row.band} · {row.version} · <time dateTime={row.created_at}>
         {new Date(row.created_at).toLocaleString()}</time></span>
       {confirmation === row.id ? <div className="account-actions">
-        <button type="button" className="button" autoFocus disabled={mutating} onClick={() => setConfirmation(null)}>Cancel</button>
+        <button type="button" className="button" autoFocus disabled={mutating} onClick={() => {
+          focusAfterConfirmation.current = row.id
+          setConfirmation(null)
+        }}>Cancel</button>
         <button type="button" className="button danger" disabled={mutating}
           onClick={() => remove('history/delete', { id: row.id })}>Confirm deletion</button>
       </div> : <button type="button" className="button" disabled={mutating}
-        onClick={() => setConfirmation(row.id)}>Delete assessment</button>}
+        ref={element => {
+          if (element && focusAfterConfirmation.current === row.id) returnButton.current = element
+        }} onClick={() => {
+          returnButton.current = null
+          setConfirmation(row.id)
+        }}>Delete assessment</button>}
     </li>)}</ul>}
     <details>
       <summary>Clear all saved history</summary>
