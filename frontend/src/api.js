@@ -1,3 +1,8 @@
+/// <reference types="vite/client" />
+
+export const hostedDemo = Boolean(import.meta.env.VITE_SIGNAL_API_ORIGIN)
+const apiOrigin = import.meta.env.VITE_SIGNAL_API_ORIGIN || ''
+
 /**
  * @typedef {{code: string, explanation: string, weight: number}} Indicator
  * @typedef {{analysis_id: string, risk_band: 'low'|'review'|'high', indicators: Indicator[],
@@ -14,10 +19,14 @@ export class ApiError extends Error {
 
 /** @param {string} path @param {Record<string, string|boolean>} payload @param {string} [saveCsrf] */
 async function post(path, payload, saveCsrf) {
+  if (hostedDemo && !/^https:\/\/[a-z0-9-]+\.vercel\.app$/.test(apiOrigin)) {
+    throw new ApiError(0, 'The hosted API address is invalid.')
+  }
   let response
   try {
-    response = await fetch('/api/v1/' + path, {
+    response = await fetch(apiOrigin + '/api/v1/' + path, {
       method: 'POST',
+      credentials: hostedDemo ? 'omit' : 'same-origin',
       headers: { 'Content-Type': 'application/json',
         ...(saveCsrf ? { 'X-Save-Assessment': '1', 'X-CSRF-Token': saveCsrf } : {}) },
       body: JSON.stringify(payload),

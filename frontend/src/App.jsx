@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { analyze, ApiError, report } from './api.js'
+import { analyze, ApiError, hostedDemo, report } from './api.js'
 import AccountPanel from './AccountPanel.jsx'
 import './App.css'
 
-const publicDemo = import.meta.env.VITE_PUBLIC_DEMO === '1'
+const publicDemo = hostedDemo || import.meta.env.VITE_PUBLIC_DEMO === '1'
 
 const modes = {
   text: { name: 'Message', action: 'Analyze message', label: 'Suspicious message', limit: 8000,
@@ -100,7 +100,7 @@ function Assessment({ result, mode, pending, headingRef }) {
         <p>Ruleset <code>{result.model_version}</code>. Risk bands describe matched patterns. They do not measure the probability of fraud.</p>
         <ul>{result.limitations.map(item => <li key={item}>{item}</li>)}</ul>
       </details>
-      <Feedback key={result.analysis_id} id={result.analysis_id} />
+      {!hostedDemo && <Feedback key={result.analysis_id} id={result.analysis_id} />}
     </> : <div className="empty">
       <h3>{pending ? 'Checking visible signals…' : 'Start with a message or URL'}</h3>
       <p>{pending ? 'Your assessment will appear here.' : 'The assessment explains which warning signs matched and suggests a next step.'}</p>
@@ -197,7 +197,7 @@ function App() {
       <div className="shell top">
         <a className="brand" href="#"><span className="mark" aria-hidden="true"><i /><i /><i /></span> Signal Check</a>
         <nav className="top-nav" aria-label="Main">
-          {!publicDemo && <a className="nav-link" href="#account-section" onClick={() => setAccountOpened(true)}>Account</a>}
+{!publicDemo && <a className="nav-link" href="#account-section" onClick={() => setAccountOpened(true)}>Account</a>}
           <a className="nav-link" href="#privacy">Privacy &amp; limitations</a>
         </nav>
       </div>
@@ -254,7 +254,7 @@ function App() {
         </div>
         <Assessment result={result} mode={mode} pending={pending} headingRef={headingRef} />
       </div>
-      {publicDemo ? <p className="panel account-disclosure">This demo screens anonymously. <a href="https://github.com/omikagupta/ai-scam-phishing-detector#run-locally">Run the complete application locally</a> for accounts and saved history.</p> : <details className="panel account-disclosure" id="account-section" open={accountOpened} onToggle={event => {
+      {hostedDemo ? <p className="panel account-disclosure">This demo screens anonymously. <a href="https://github.com/omikagupta/ai-scam-phishing-detector#run-locally">Run Signal Check locally</a> for accounts, saved history and feedback.</p> : <details className="panel account-disclosure" id="account-section" open={accountOpened} onToggle={event => {
         setAccountOpened(event.currentTarget.open)
         if (event.currentTarget.open) setAccountVisited(true)
       }}>
@@ -265,7 +265,7 @@ function App() {
       <section className="panel privacy" id="privacy">
         <div>
           <h2>Privacy &amp; limitations</h2>
-          <p>Rules mainly cover English phrases. They can miss scams in unfamiliar languages, and legitimate messages can match a warning pattern. They cannot verify senders or destinations. Anonymous feedback uses a random assessment ID eligible for up to 15 minutes. It sends the chosen reason without your draft.</p>
+          <p>Rules mainly cover English phrases. They can miss scams in unfamiliar languages, and legitimate messages can match a warning pattern. They cannot verify senders or destinations.{!hostedDemo && ' Anonymous feedback uses a random assessment ID eligible for up to 15 minutes. It sends the chosen reason without your draft.'}</p>
         </div>
         <div className="history">
           <h3>Session history</h3>

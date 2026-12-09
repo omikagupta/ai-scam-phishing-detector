@@ -6,6 +6,16 @@ const browser = await chromium.launch()
 try {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
   const page = await context.newPage()
+  // Keep this functional journey within the gateway's 30/minute per-IP budget.
+  // Reserve dispatch times before waiting so overlapping reads are paced too.
+  let nextDispatch = 0
+  await page.route('**/api/v1/**', async route => {
+    const now = performance.now()
+    const dispatch = Math.max(now, nextDispatch)
+    nextDispatch = dispatch + 2100
+    if (dispatch > now) await new Promise(resolve => setTimeout(resolve, dispatch - now))
+    await route.continue()
+  })
   const username = 'browser_' + randomBytes(8).toString('hex')
   const password = randomBytes(20).toString('hex')
   await page.goto('http://127.0.0.1:8080/')
@@ -54,7 +64,12 @@ try {
   expect(historyAccessibility.violations).toEqual([])
   await page.getByText('Delete your account', { exact: true }).click()
   await page.getByLabel('Confirm your password').fill(password)
-  await page.getByRole('button', { name: 'Permanently delete account' }).click()
+  const [deletion] = await Promise.all([
+    page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/account/delete' &&
+      response.request().method() === 'POST'),
+    page.getByRole('button', { name: 'Permanently delete account' }).click(),
+  ])
+  expect(deletion.status()).toBe(204)
   await expect(page.getByText('Account and saved history deleted.')).toBeVisible()
   expect((await page.context().cookies()).some(item => item.name === '__Host-signal_session')).toBe(false)
   console.log('Mobile browser registration, accessibility, secure session, consent and deletion passed.')
