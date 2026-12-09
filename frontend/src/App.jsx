@@ -309,7 +309,7 @@ function App() {
         <Link key={route} className="nav-link" to={route} current={route === path}>{label}</Link>)}</nav>
       <button className="button theme-control" type="button" onClick={toggleTheme}>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</button>
     </div></header>
-    <main className="shell product-main" id="main" tabIndex={-1} ref={mainRef}>
+    <main className={path === '/scan' ? 'shell product-main scanner-page' : 'shell product-main'} id="main" tabIndex={-1} ref={mainRef}>
       {path === '/scan' ? <>
       <header className="page-heading"><h1>Scanner</h1><p>Inspect a message or link. A low risk band cannot establish safety.</p></header>
       <div className="workspace" id="workspace" tabIndex={-1}>

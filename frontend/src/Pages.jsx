@@ -22,24 +22,28 @@ function Card({ title, children }) {
 function Home({ Link }) {
   return <>
     <section className="product-hero">
-      <div><p className="product-kicker">Message and URL screening</p><h1>Think before<br /> you click.</h1>
-        <p>Check the warning signs in an unexpected message or address before you respond.</p>
-        <Link className="cta" to="/scan">Open scanner <span aria-hidden="true">→</span></Link>
+      <div><p className="product-kicker">Message and URL screening</p><h1>Think before<br /> you <em>click.</em></h1>
+        <p>Inspect an unexpected message or web address. See what raised a flag and what to verify before you respond.</p>
+        <Link className="cta" to="/scan">Open scanner <span aria-hidden="true">↗</span></Link>
+        <p className="hero-note">No account needed for screening. Links stay inactive.</p>
       </div>
       <aside className="sample" aria-label="Illustrative assessment">
-        <p className="product-kicker">Illustrative assessment</p>
+        <div className="report-meta"><span>Illustrative assessment</span><span>Message</span></div>
         <h2>Strong warning signals</h2>
-        <p>“Final warning: send your verification code.”</p>
-        <ul><li>Time pressure</li><li>Credential request</li></ul>
-        <p><strong>Next step</strong> Verify the request through a trusted channel.</p>
+        <blockquote>“Final warning: send your verification code.”</blockquote>
+        <dl className="report-findings">
+          <div><dt>Time pressure</dt><dd>“Final warning” pushes for a quick response.</dd></div>
+          <div><dt>Credential request</dt><dd>The sender asks for a verification code.</dd></div>
+        </dl>
+        <p className="report-next"><strong>Next step</strong> Verify the request through a trusted channel.</p>
       </aside>
     </section>
-    <section className="product-section"><h2>Screen messages and addresses</h2><div className="product-grid">
+    <section className="product-section capability-section"><h2>Screen messages and addresses</h2><div className="product-grid">
       <Card title="Check a message"><p>Inspect email, SMS or chat wording for visible warning signs.</p></Card>
       <Card title="Inspect an address"><p>Read the structure of a link without contacting its destination.</p></Card>
       <Card title="Understand the result"><p>See matched patterns, limitations and a practical next step.</p></Card>
     </div></section>
-    <section className="product-section"><h2>From input to next step</h2>
+    <section className="product-section process-section"><h2>From input to next step</h2>
       <ol className="steps"><li>Remove credentials and personal details, then paste the item.</li><li>Review the risk band and the evidence behind it.</li><li>Verify the request independently before taking action.</li></ol>
     </section>
     <section className="product-section split-info"><Card title="Your draft stays out of reports"><p>Reports contain derived findings. Optional tab history holds assessment metadata until you reload.</p><Link to="/privacy">Read the privacy details</Link></Card>
@@ -63,7 +67,7 @@ function Library({ tryExample, pending }) {
     <div className="filter-bar"><label>Search threats <input type="search" value={query} onChange={event => setQuery(event.target.value)} /></label>
       <label>Example type <select value={kind} onChange={event => setKind(event.target.value)}><option value="">All types</option><option>Message</option><option>URL</option></select></label></div>
     <p className="filter-count" role="status">{items.length ? `${items.length} examples` : 'No examples match these filters.'}</p>
-    <div className="product-grid">{items.map(item => <Card key={item.name} title={item.name}><p>{item.advice}</p>
+    <div className="product-grid threat-list">{items.map(item => <Card key={item.name} title={item.name}><p>{item.advice}</p>
       <blockquote>{item.example}</blockquote><button type="button" className="button" disabled={pending} onClick={() => tryExample(item)}>Try in Scanner</button></Card>)}</div>
   </>
 }

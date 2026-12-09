@@ -81,6 +81,7 @@ test('library transfers an inert example and exports derived evidence only', asy
   if (process.env.SIGNAL_CAPTURE_WEBSITE === '1') {
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(page.getByRole('heading', { level: 1, name: 'Threat library' })).toBeVisible()
+    await page.evaluate(() => window.scrollTo(0, 0))
     await page.screenshot({ path: '../docs/images/website-threats-mobile.png' })
   }
   await page.getByLabel('Example type').selectOption('URL')
