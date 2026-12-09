@@ -73,7 +73,8 @@ def assess(findings):
 def create_app(
     *, request_timeout=4, max_active=16, clock=monotonic, feedback_capacity=4096, feedback_ttl=900
 ):
-    store = AccountStore.from_environment()
+    public_demo = os.getenv("SIGNAL_PUBLIC_DEMO") == "1"
+    store = None if public_demo else AccountStore.from_environment()
     accounts = Accounts(store, os.getenv("ACCOUNT_ORIGIN", "http://127.0.0.1:8080"), clock)
     if store and store.private and not accounts.origin.startswith("https://"):
         raise ValueError("Private accounts require an HTTPS origin.")
@@ -102,12 +103,13 @@ def create_app(
         timeout=request_timeout,
         max_active=max_active,
         clock=clock,
-        account_posts=POST_ROUTES,
-        account_gets=GET_ROUTES,
-        auth_limits=AUTH_LIMIT_ROUTES,
+        account_posts=() if public_demo else POST_ROUTES,
+        account_gets=() if public_demo else GET_ROUTES,
+        auth_limits=() if public_demo else AUTH_LIMIT_ROUTES,
         metrics=metrics,
     )
-    app.include_router(accounts.router())
+    if not public_demo:
+        app.include_router(accounts.router())
 
     async def issue(findings, request, kind):
         result = assess(findings)
