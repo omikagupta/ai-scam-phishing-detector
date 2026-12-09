@@ -56,6 +56,8 @@ jobs:
           python3 -c 'import secrets; from pathlib import Path; Path("data/db-password").write_text(secrets.token_hex(32))'
           docker compose -f compose.yaml -f compose.accounts.yaml up --build --wait
           docker compose -f compose.yaml -f compose.accounts.yaml exec -T api python - < scripts/check_accounts.py
+          # Give the browser scenario a fresh gateway budget after the earlier smoke probes.
+          docker compose -f compose.yaml -f compose.accounts.yaml up --no-deps --force-recreate --wait web
           (cd frontend && node scripts/check-accounts.mjs)
           logs="$(docker compose -f compose.yaml -f compose.accounts.yaml logs --no-color)"
           if [[ "$logs" == *private-phase-check-* ]]; then
