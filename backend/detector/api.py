@@ -79,6 +79,7 @@ def create_app(
     feedback_ttl=900,
     public_demo=False,
 ):
+    public_demo = public_demo or os.getenv("SIGNAL_PUBLIC_DEMO") == "1"
     store = None if public_demo else AccountStore.from_environment()
     accounts = Accounts(store, os.getenv("ACCOUNT_ORIGIN", "http://127.0.0.1:8080"), clock)
     if store and store.private and not accounts.origin.startswith("https://"):

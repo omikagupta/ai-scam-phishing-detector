@@ -3,6 +3,8 @@ import { analyze, ApiError, hostedDemo, report } from './api.js'
 import AccountPanel from './AccountPanel.jsx'
 import './App.css'
 
+const publicDemo = hostedDemo || import.meta.env.VITE_PUBLIC_DEMO === '1'
+
 const modes = {
   text: { name: 'Message', action: 'Analyze message', label: 'Suspicious message', limit: 8000,
     hint: 'Paste the wording from an email, text, or chat. Remove passwords, codes, and personal details.',
@@ -195,7 +197,7 @@ function App() {
       <div className="shell top">
         <a className="brand" href="#"><span className="mark" aria-hidden="true"><i /><i /><i /></span> Signal Check</a>
         <nav className="top-nav" aria-label="Main">
-          {!hostedDemo && <a className="nav-link" href="#account-section" onClick={() => setAccountOpened(true)}>Account</a>}
+{!publicDemo && <a className="nav-link" href="#account-section" onClick={() => setAccountOpened(true)}>Account</a>}
           <a className="nav-link" href="#privacy">Privacy &amp; limitations</a>
         </nav>
       </div>
