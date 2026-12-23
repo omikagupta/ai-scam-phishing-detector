@@ -31,6 +31,10 @@ Use the existing Vercel Hobby frontend plus FastAPI function for the anonymous c
 
 ## Release decisions
 
+### Anonymous target observations
+
+Read-only HTTPS checks returned 200 for the existing frontend's `/scan` and the API's `/health/ready`. The served JavaScript bundle contains the API hostname that PR #15 permits in CSP. The readiness response reported `rules-2` with `Cache-Control: no-store`. The observed frontend response lacked a CSP header. These observations do not identify the deployment commit or verify that the WAF rule, quota, logging and client attribution are correct. See the [operator acceptance and evidence checklist](VERCEL_DEMO.md#operator-acceptance-and-evidence).
+
 | Scope | Decision and remaining evidence |
 | --- | --- |
 | Local portfolio | GO based on application, browser and Compose CI evidence. |

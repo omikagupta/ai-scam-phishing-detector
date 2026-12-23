@@ -31,3 +31,25 @@ The frontend document CSP allows API connections to `https://signal-check-api.ve
 ## Rollback
 
 If the firewall or attribution acceptance fails, remove the readiness assertion and redeploy the backend to fail closed. Restore the last approved frontend and backend deployments as a compatible pair only after checking the active WAF rule and exact CSP origin. Record both deployment IDs and rerun readiness and screening with synthetic input before reopening traffic.
+
+## Operator acceptance and evidence
+
+1. Obtain PR approval and merge authorization. In Vercel, verify the frontend production alias `ai-scam-phishing-detector-lyart.vercel.app` and backend alias `signal-check-api.vercel.app`. Record the deployment IDs and source commit for both. Check Hobby plan, free WAF allowance and absence of billable add-ons in the workspace. Keep the hosted profile free of database credentials.
+2. Verify the project-wide WAF rule and environment settings above. During an authorized test window, confirm one client's quota spans the production alias and any other public alias that serves the function, that a second network has a separate budget, and that the firewall event identifies the expected client. Record redacted event IDs and status codes. Application-local 429 responses alone do not demonstrate edge enforcement.
+3. Run the checks below against the approved deployment. Record timestamp, status and selected headers. The scanner document should return 200 with CSP allowing the exact API origin, `nosniff` and `no-referrer`. Readiness should return 200 and `no-store`. Both scans should return 200 with the exact allowed CORS origin, no credential allowance, `no-store` and a null risk score. A preflight from an unrelated origin should fail without an allow-origin header. Verify that public account routes, feedback, schema and internal metrics return 404.
+4. Repeat text and URL screening in a desktop and mobile browser. Use a unique synthetic marker and confirm it is absent from enabled provider and application logs. Save redacted evidence for these checks and the quota policy. Publish only after every gate passes.
+
+```sh
+site=https://ai-scam-phishing-detector-lyart.vercel.app
+api=https://signal-check-api.vercel.app
+curl -fsS -D - -o /dev/null "$site/scan"
+curl -fsS -i "$api/health/ready"
+curl -fsS -i -X OPTIONS "$api/api/v1/analyze/text" -H "Origin: $site" \
+  -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type'
+curl -sS -i -X OPTIONS "$api/api/v1/analyze/text" -H 'Origin: https://other.example' \
+  -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type'
+curl -fsS -i "$api/api/v1/analyze/text" -H "Origin: $site" \
+  -H 'Content-Type: application/json' --data '{"text":"Synthetic demo: verify your account immediately."}'
+curl -fsS -i "$api/api/v1/analyze/url" -H "Origin: $site" \
+  -H 'Content-Type: application/json' --data '{"url":"https://example.test/"}'
+```
