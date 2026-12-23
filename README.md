@@ -74,6 +74,8 @@ The deployed High band flagged **0 of 390** positive Spanish emails in the docum
 
 ## Verification and deployment
 
+[Production release audit and scope decisions](docs/RELEASE_AUDIT.md)
+
 The verified integrated baseline passed **68 backend tests**, three React component tests, four Playwright flows, mobile account and accessibility checks, dependency audits, secret scanning and the private Compose recovery drill. Phase 11 adds a focused history-deletion keyboard regression. [Integrated CI](https://github.com/omikagupta/ai-scam-phishing-detector/actions/workflows/ci.yml) · [Controlled local measurements](docs/PERFORMANCE.md)
 
 ```sh

@@ -33,7 +33,9 @@ def load_demo(monkeypatch):
 def test_requires_waf_attestation(load_demo, monkeypatch):
     monkeypatch.delenv("SIGNAL_VERCEL_WAF_READY")
     with load_demo() as client:
-        assert client.get("/health/ready").status_code == 503
+        response = client.get("/health/ready")
+        assert response.status_code == 503
+        assert response.headers["cache-control"] == "no-store"
 
 
 def test_route_isolation_cors_and_identity(load_demo):
@@ -84,6 +86,8 @@ def test_route_isolation_cors_and_identity(load_demo):
             )
             assert result.status_code == 200
         assert result.headers["access-control-allow-origin"] == ORIGIN
+        assert result.headers["cache-control"] == "no-store"
+        assert result.headers["x-content-type-options"] == "nosniff"
         assert "access-control-allow-credentials" not in result.headers
         assert result.json()["risk_score"] is None
         assert (
