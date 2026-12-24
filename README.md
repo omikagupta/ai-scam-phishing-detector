@@ -1,5 +1,9 @@
 # Signal Check
 
+[Open the live Signal Check portfolio preview](https://ai-scam-phishing-detector-lyart.vercel.app/)
+
+The preview offers anonymous message and URL screening. Accounts and ML inference are disabled. Formal firewall acceptance is pending.
+
 Signal Check helps people inspect an unexpected message or URL before responding. It identifies visible warning signs such as time pressure, credential requests and misleading URL structure. Each assessment explains the matched signals and offers a practical next step. Submitted links stay inert and are never fetched. A low-risk result leaves the sender and destination unverified.
 
 ![Signal Check product website on desktop](docs/images/website-home.png)
